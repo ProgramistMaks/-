@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="bg" cx=".35" cy=".2" r=".86"><stop stop-color="#292138"/><stop offset="1" stop-color="#07070c"/></radialGradient>
+<radialGradient id="dot" cx=".25" cy=".15" r=".82"><stop stop-color="#fff"/><stop offset=".55" stop-color="#dfd5ff"/><stop offset="1" stop-color="#ac8bff"/></radialGradient>
+<linearGradient id="ring" x2="1" y2="0"><stop stop-color="#9d85d5"/><stop offset=".6" stop-color="#eae3ff"/><stop offset="1" stop-color="#8464c6"/></linearGradient>
+</defs>
+<path fill="url(#bg)" d="M0 0H1024V1024H0Z"/>
+<g transform="rotate(-24 512 512)">
+<ellipse cx="512" cy="512" rx="480" ry="135" fill="none" stroke="#6b5c8e" stroke-width="9"/>
+</g>
+<g fill="url(#dot)" transform="rotate(-6 512 512)">
+<circle cx="212" cy="212" r="62"/><circle cx="362" cy="212" r="62"/><circle cx="512" cy="212" r="62"/><circle cx="662" cy="212" r="62"/><circle cx="812" cy="212" r="62"/>
+<circle cx="212" cy="362" r="11" opacity=".53"/><circle cx="362" cy="362" r="11" opacity=".53"/><circle cx="512" cy="362" r="62"/><circle cx="662" cy="362" r="11" opacity=".53"/><circle cx="812" cy="362" r="11" opacity=".53"/>
+<circle cx="212" cy="512" r="11" opacity=".53"/><circle cx="362" cy="512" r="11" opacity=".53"/><circle cx="512" cy="512" r="62"/><circle cx="662" cy="512" r="11" opacity=".53"/><circle cx="812" cy="512" r="11" opacity=".53"/>
+<circle cx="212" cy="662" r="11" opacity=".53"/><circle cx="362" cy="662" r="11" opacity=".53"/><circle cx="512" cy="662" r="62"/><circle cx="662" cy="662" r="11" opacity=".53"/><circle cx="812" cy="662" r="11" opacity=".53"/>
+<circle cx="212" cy="812" r="11" opacity=".53"/><circle cx="362" cy="812" r="11" opacity=".53"/><circle cx="512" cy="812" r="62"/><circle cx="662" cy="812" r="11" opacity=".53"/><circle cx="812" cy="812" r="11" opacity=".53"/>
+</g>
+<path transform="rotate(-24 512 512)" d="M32 512a480 135 0 0 0 960 0" fill="none" stroke="url(#ring)" stroke-width="12" stroke-linecap="round"/>
+<circle cx="786" cy="504" r="44" fill="url(#dot)"/>
+<path d="M820 666 Q828 733 890 736 Q828 745 820 806 Q811 745 750 736 Q811 733 820 666" fill="#fff"/>
+</svg>

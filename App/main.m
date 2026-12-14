@@ -1,0 +1,518 @@
+// Takt. All diary screens are bundled. School authentication stays in Safari.
+#if defined(TAKT_PORTABLE_BUILD)
+#import "../Tools/iOSABI.h"
+#else
+#import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
+#import <LocalAuthentication/LocalAuthentication.h>
+#import <UserNotifications/UserNotifications.h>
+#import <PhotosUI/PhotosUI.h>
+#import <Vision/Vision.h>
+#import <SafariServices/SafariServices.h>
+#endif
+
+typedef void (^Reply)(id, NSString *);
+static NSString *const LockKey=@"TaktDeviceLock1";
+static NSString *const Portal=@"https://www.gosuslugi.ru/school/schedule";
+static NSURL *DiaryURL(void){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSURL *base=[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    if(!base)return nil;
+    [fm createDirectoryAtURL:base withIntermediateDirectories:YES attributes:nil error:NULL];
+    return [base URLByAppendingPathComponent:@"Takt-v1.json"];
+}
+static NSURL *GroupURL(void) {
+#if TAKT_WIDGET
+    NSString *group=[NSBundle.mainBundle objectForInfoDictionaryKey:@"TaktAppGroup"];
+    if(!group.length)return nil;
+    NSURL *base=[NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
+    return [base URLByAppendingPathComponent:@"Schedule.json"];
+#else
+    return nil;
+#endif
+}
+static BOOL WriteProtectedFile(NSString *text,NSURL *to,NSUInteger protection){
+    if(!text||!to)return NO;
+    NSData *bytes=[text dataUsingEncoding:NSUTF8StringEncoding];
+    if(!bytes||bytes.length>8388608)return NO;
+    return [bytes writeToURL:to options:NSDataWritingAtomic|protection error:NULL];
+}
+static BOOL Save(NSString *text,NSURL *to){
+    return WriteProtectedFile(text,to,NSDataWritingFileProtectionComplete);
+}
+static void Main(void (^action)(void)){
+    [[NSOperationQueue mainQueue] addOperationWithBlock:action];
+}
+static NSString *WidgetRoute(NSURL *url){
+    if(![url.scheme isEqualToString:@"takt-school"])return nil;
+    if([url.host isEqualToString:@"tasks"]||[url.host isEqualToString:@"lessons"]||[url.host isEqualToString:@"next"])return url.host;
+    return nil;
+}
+static BOOL Locked(void){return [NSUserDefaults.standardUserDefaults boolForKey:LockKey];}
+static BOOL IsString(id v){return [v isKindOfClass:NSString.class];}
+static BOOL Equal(id a,NSString *b){return IsString(a)&&[a isEqualToString:b];}
+static void ReplyBool(Reply reply,BOOL ok,NSString *error){if(ok)reply(@YES,nil);else reply(nil,error);}
+static void SendReminders(NSArray *items){
+    UNUserNotificationCenter *center=UNUserNotificationCenter.currentNotificationCenter;
+    [center removeAllPendingNotificationRequests];
+    if(![items isKindOfClass:NSArray.class])return;
+    NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+    for(NSUInteger i=0;i<items.count&&i<60;i++){
+        NSDictionary *row=items[i];
+        if(![row isKindOfClass:NSDictionary.class]||!IsString(row[@"id"])||!IsString(row[@"title"])||
+            !IsString(row[@"body"])||![row[@"when"] isKindOfClass:NSNumber.class])continue;
+        NSTimeInterval delta=[row[@"when"] doubleValue]/1000.-now;
+        if(delta<1||delta>31622400.)continue;
+        UNMutableNotificationContent *content=[UNMutableNotificationContent new];
+        content.title=row[@"title"];content.body=row[@"body"];
+        content.sound=UNNotificationSound.defaultSound;
+        content.userInfo=@{@"route":Equal(row[@"route"],@"tasks")?@"tasks":@"lessons"};
+        UNTimeIntervalNotificationTrigger *trigger=[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:delta repeats:NO];
+        UNNotificationRequest *request=[UNNotificationRequest requestWithIdentifier:row[@"id"] content:content trigger:trigger];
+        [center addNotificationRequest:request withCompletionHandler:nil];
+    }
+}
+#if TAKT_WIDGET
+extern void TaktReloadWidget(void);
+@interface TaktBellBridge:NSObject
++ (void)run:(NSString *)command with:(NSString *)text response:(void (^)(NSString *,NSString *))reply;
+@end
+#endif
+#if defined(TAKT_GEOMETRY_SYNTAX) || (defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100)
+#define TAKT_DUO_SDK 1
+// A fold can become active without a change of window size. UIKit tracks
+// reserved regions read inside UIView.updateConstraints. Read coordinates
+// again after layout, when the root view's final bounds are available.
+@interface TaktSurface : UIView
+@end
+@implementation TaktSurface
+- (void)updateConstraints {
+    if (@available(iOS 27.1,*)) {
+        (void)[self reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]];
+        (void)[self reservedRegionsOfKind:[UIViewReservedRegionKind occlusionRegionKind]];
+        [self setNeedsLayout];
+    }
+    [super updateConstraints];
+}
+@end
+#endif
+@interface TaktController:UIViewController<WKScriptMessageHandlerWithReply,WKNavigationDelegate,PHPickerViewControllerDelegate>
+@property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,strong) NSOperationQueue *fileIO;
+@property(nonatomic,strong) NSURL *startURL;
+@property(nonatomic,strong) UIView *cover;
+@property(nonatomic,strong) LAContext *auth;
+@property(nonatomic,copy) Reply scanReply;
+@property(nonatomic,copy) NSString *pendingRoute;
+@property(nonatomic,copy) NSString *lastGeometry;
+@property(nonatomic) BOOL unlocked;
+@property(nonatomic) BOOL started;
+@property(nonatomic) BOOL inBackground;
+@end
+
+@implementation TaktController
+#if TAKT_DUO_SDK
+- (void)loadView {
+    TaktSurface *surface=[[TaktSurface alloc] initWithFrame:CGRectZero];
+    self.view=surface;
+    [surface setNeedsUpdateConstraints];
+}
+#endif
+- (void)updateGeometry{
+    if(!self.started||!self.web.URL)return;
+    UIEdgeInsets safe=self.view.safeAreaInsets;
+    CGRect frame={{0,0},{0,0}};
+    UIEdgeInsets margin={0,0,0,0};
+    NSInteger side=0;
+    double barTop=0,barBottom=0;
+#if TAKT_DUO_SDK
+    if(@available(iOS 27.1,*)){
+        UIVerticalBarEdge edge=self.view.traitCollection.verticalBarEdge;
+        if(edge==UIVerticalBarEdgeLeading)side=-1;
+        if(edge==UIVerticalBarEdgeTrailing)side=1;
+        if(self.view.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft)side=-side;
+        UIViewReservedRegion *fold=[self.view reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]].firstObject;
+        if(fold&&fold.isActive){frame=fold.frame;margin=fold.margins;}
+        CGRect bounds=self.view.bounds;
+        for(UIViewReservedRegion *region in [self.view reservedRegionsOfKind:[UIViewReservedRegionKind occlusionRegionKind]]){
+            CGRect r=region.frame;
+            UIEdgeInsets inset=region.margins;
+            BOOL hitsLeft=CGRectGetMinX(r)-inset.left<80;
+            BOOL hitsRight=CGRectGetMaxX(r)+inset.right>CGRectGetWidth(bounds)-80;
+            BOOL onBar=(side>0&&hitsRight)||(side<0&&hitsLeft);
+            if(onBar){
+                if(CGRectGetMidY(r)<CGRectGetMidY(bounds))barTop=MAX(barTop,CGRectGetMaxY(r)+inset.bottom);
+                else barBottom=MAX(barBottom,CGRectGetHeight(bounds)-CGRectGetMinY(r)+inset.top);
+            }
+            if(CGRectGetMinY(r)<12&&!onBar)safe.top=MAX(safe.top,CGRectGetMaxY(r)+inset.bottom);
+        }
+    }
+#endif
+    NSInteger textScale=(NSInteger)(.5+[UIFontMetrics.defaultMetrics scaledValueForValue:100
+                                                         compatibleWithTraitCollection:self.view.traitCollection]);
+    BOOL opaque=UIAccessibilityIsReduceTransparencyEnabled();
+    NSInteger scale=(NSInteger)(.5+100*self.view.traitCollection.displayScale);
+    // Integer coordinates avoid locale-dependent formatting in JavaScript.
+    NSString *geometry=[NSString stringWithFormat:
+        @"window.taktGeometry?.({w:%ld,h:%ld,side:%ld,safe:[%ld,%ld,%ld,%ld],fold:[%ld,%ld,%ld,%ld],bar:[%ld,%ld],type:%ld,opaque:%ld,scale100:%ld})",
+        (long)self.view.bounds.size.width,(long)self.view.bounds.size.height,(long)side,
+        (long)(safe.top+.99),(long)(safe.right+.99),(long)(safe.bottom+.99),(long)(safe.left+.99),
+        (long)(frame.origin.x-margin.left),(long)(frame.origin.y-margin.top),
+        (long)(frame.size.width+margin.left+margin.right+.99),(long)(frame.size.height+margin.top+margin.bottom+.99),
+        (long)(barTop+.99),(long)(barBottom+.99),(long)textScale,(long)opaque,(long)scale];
+    if([self.lastGeometry isEqualToString:geometry])return;
+    self.lastGeometry=geometry;
+    [self.web evaluateJavaScript:geometry completionHandler:nil];
+}
+- (void)viewDidLayoutSubviews{
+    [super viewDidLayoutSubviews];
+    [self updateGeometry];
+}
+- (void)viewSafeAreaInsetsDidChange{
+    [super viewSafeAreaInsetsDidChange];
+    [self updateGeometry];
+}
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation{
+    self.lastGeometry=nil;
+    [self updateGeometry];
+}
+
+- (void)readingOptionsChanged:(NSNotification *)notification {
+    Main(^{[self updateGeometry];});
+}
+- (void)powerStateChanged:(NSNotification *)notification {
+    Main(^{
+        if(!self.inBackground&&self.unlocked&&self.web.URL){
+            NSString *js=NSProcessInfo.processInfo.isLowPowerModeEnabled
+                ? @"window.Takt?.motion?.setLowPower(true)" : @"window.Takt?.motion?.setLowPower(false)";
+            [self.web evaluateJavaScript:js completionHandler:nil];
+        }
+    });
+}
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+- (void)viewDidLoad{
+    [super viewDidLoad];
+    self.fileIO=[NSOperationQueue new];
+    self.fileIO.maxConcurrentOperationCount=1;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(powerStateChanged:)
+                                             name:NSProcessInfoPowerStateDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(readingOptionsChanged:)
+                                             name:UIContentSizeCategoryDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(readingOptionsChanged:)
+                                             name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
+    self.view.backgroundColor=UIColor.blackColor;
+    self.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;
+    NSURL *directory=[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Web" isDirectory:YES];
+    self.startURL=[directory URLByAppendingPathComponent:@"index.html"];
+    WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+    config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"takt"];
+    self.web=[[WKWebView alloc] initWithFrame:self.view.bounds configuration:config];
+    self.web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    self.web.navigationDelegate=self;
+    self.web.opaque=NO;
+    self.web.backgroundColor=UIColor.blackColor;
+    self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+    self.web.scrollView.bounces=NO;
+    self.web.allowsLinkPreview=NO;
+    [self.view addSubview:self.web];
+    self.cover=[[UIView alloc] initWithFrame:self.view.bounds];
+    self.cover.autoresizingMask=self.web.autoresizingMask;
+    self.cover.backgroundColor=UIColor.blackColor;
+    UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:@"Открыть Такт" forState:UIControlStateNormal];
+    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    button.frame=self.cover.bounds;button.autoresizingMask=self.web.autoresizingMask;
+    [button addTarget:self action:@selector(activate) forControlEvents:UIControlEventTouchUpInside];
+    [self.cover addSubview:button];[self.view addSubview:self.cover];
+}
+- (UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
+- (void)reveal{
+    if(self.inBackground)return;
+    self.unlocked=YES;
+    self.cover.hidden=YES;
+    if(!self.started){
+        self.started=YES;
+        [self.web loadFileURL:self.startURL allowingReadAccessToURL:self.startURL.URLByDeletingLastPathComponent];
+    }else{
+        [self.web evaluateJavaScript:NSProcessInfo.processInfo.isLowPowerModeEnabled?@"window.taktResume?.(true)":@"window.taktResume?.(false)" completionHandler:nil];
+        [self updateGeometry];
+        [self go:self.pendingRoute];
+    }
+}
+- (void)go:(NSString *)route{
+    if(!Equal(route,@"tasks")&&!Equal(route,@"lessons")&&!Equal(route,@"next"))return;
+    self.pendingRoute=route;
+    if(self.unlocked&&self.web.URL){
+        NSString *code=Equal(route,@"tasks")?@"window.taktRoute?.('tasks')":Equal(route,@"next")?@"window.taktRoute?.('next')":@"window.taktRoute?.('lessons')";
+        [self.web evaluateJavaScript:code completionHandler:nil];self.pendingRoute=nil;
+    }
+}
+- (void)mask{
+    self.cover.hidden=NO;
+}
+- (void)suspend{
+    self.inBackground=YES;
+    self.unlocked=NO;
+    [self mask];
+    [self.auth invalidate];
+}
+- (void)activate{
+    self.inBackground=NO;
+    if(self.auth)return;
+    if(self.unlocked||!Locked()){[self reveal];return;}
+    LAContext *context=[LAContext new];self.auth=context;
+    [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:@"Открой свой дневник" reply:^(BOOL ok,NSError *error){
+        Main(^{
+            self.auth=nil;
+            if(ok&&!self.inBackground)[self reveal];
+            else [self mask];
+        });
+    }];
+}
+- (void)changeLock:(BOOL)enable reply:(Reply)reply{
+    if(self.auth){reply(nil,@"Подожди завершения проверки.");return;}
+    LAContext *c=[LAContext new];self.auth=c;
+    [c evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:enable?@"Включи защиту дневника":@"Отключи защиту дневника" reply:^(BOOL ok,NSError *error){
+        Main(^{
+            self.auth=nil;
+            if(ok&&self.unlocked&&!self.inBackground){
+                [NSUserDefaults.standardUserDefaults setBool:enable forKey:LockKey];
+                reply(@(enable),nil);
+            }else reply(nil,@"Не удалось подтвердить действие. Проверь код-пароль iPhone.");
+            if(self.unlocked&&!self.inBackground)self.cover.hidden=YES;
+        });
+    }];
+}
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))handler{
+    NSURL *url=action.request.URL;
+    BOOL allowed=action.targetFrame.isMainFrame&&url.isFileURL&&[url.path isEqualToString:self.startURL.path];
+    handler(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView{
+    self.started=NO;
+    if(self.unlocked&&!self.inBackground)[self reveal];
+}
+- (void)share:(NSDictionary *)data reply:(Reply)reply {
+    NSString *name=data[@"filename"],*text=data[@"text"];
+    if(!IsString(name)||!IsString(text)||![name isEqualToString:name.lastPathComponent]||
+        !(Equal(name.pathExtension,@"ics")||Equal(name.pathExtension,@"json")||Equal(name.pathExtension,@"js"))){
+        reply(nil,@"Некорректное имя файла.");return;
+    }
+    NSURL *tmp=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES] URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    [NSFileManager.defaultManager createDirectoryAtURL:tmp withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSURL *out=[tmp URLByAppendingPathComponent:name];
+    if(!Save(text,out)){reply(nil,@"Не удалось создать файл.");return;}
+    UIActivityViewController *vc=[[UIActivityViewController alloc] initWithActivityItems:@[out] applicationActivities:nil];
+    vc.completionWithItemsHandler=^(UIActivityType type,BOOL ok,NSArray *returned,NSError *error){
+        [NSFileManager.defaultManager removeItemAtURL:tmp error:NULL];
+    };
+    vc.popoverPresentationController.sourceView=self.view;
+    vc.popoverPresentationController.sourceRect=self.view.bounds;
+    [self presentViewController:vc animated:YES completion:^{reply(@YES,nil);}];
+}
+- (void)scan:(Reply)reply{
+    if(self.scanReply){reply(nil,@"Уже открыт выбор изображения.");return;}
+    self.scanReply=reply;
+    PHPickerConfiguration *config=[PHPickerConfiguration new];
+    config.selectionLimit=1;config.filter=PHPickerFilter.imagesFilter;
+    PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:config];picker.delegate=self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results{
+    Reply reply=self.scanReply;self.scanReply=nil;
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    if(!reply)return;
+    if(!results.count){reply(@"",nil);return;}
+    NSItemProvider *provider=results.firstObject.itemProvider;
+    [provider loadDataRepresentationForTypeIdentifier:@"public.image" completionHandler:^(NSData *bytes,NSError *error){
+        if(!bytes||bytes.length>24000000){Main(^{reply(nil,@"Выбери снимок экрана до 24 МБ.");});return;}
+        VNRecognizeTextRequest *request=[VNRecognizeTextRequest new];
+        request.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
+        request.recognitionLanguages=@[@"ru-RU",@"en-US"];
+        request.usesLanguageCorrection=YES;
+        VNImageRequestHandler *handler=[[VNImageRequestHandler alloc] initWithData:bytes options:[NSDictionary dictionary]];
+        BOOL ok=[handler performRequests:@[request] error:NULL];
+        NSMutableArray *lines=[NSMutableArray array];
+        NSArray *items=request.results;
+        for(NSUInteger i=0;i<items.count&&i<1500;i++){
+            VNRecognizedTextObservation *observation=items[i];
+            VNRecognizedText *candidate=[observation topCandidates:1].firstObject;
+            if(candidate.string.length)[lines addObject:candidate.string];
+        }
+        NSString *text=[lines componentsJoinedByString:@"\n"];
+        Main(^{
+            if(!self.unlocked)reply(nil,@"Сначала открой дневник.");
+            else if(ok&&text.length)reply(text,nil);
+            else reply(nil,@"Текст не распознан. Выбери более чёткий снимок или вставь текст.");
+        });
+    }];
+}
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(Reply)reply{
+    NSDictionary *d=message.body;
+    if(!self.unlocked||!message.frameInfo.isMainFrame||![d isKindOfClass:NSDictionary.class]||
+       !self.web.URL.isFileURL||![self.web.URL.path isEqualToString:self.startURL.path]){
+        reply(nil,@"Открой дневник на устройстве.");return;
+    }
+    NSString *action=d[@"action"];
+#if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
+    // Compiled exclusively into the disposable, isolated CI simulator.
+    if(Equal(action,@"report")){
+        NSURL *file=[DiaryURL().URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Takt-smoke.json"];
+        ReplyBool(reply,IsString(d[@"payload"]) && Save(d[@"payload"],file),@"CI report not saved");
+        return;
+    }
+    if(Equal(action,@"inspectProjection")){
+        NSString *text=GroupURL()?[NSString stringWithContentsOfURL:GroupURL() encoding:NSUTF8StringEncoding error:NULL]:nil;
+        reply(text?:@"",nil);return;
+    }
+#endif
+    if(Equal(action,@"load")){
+        [self.fileIO addOperationWithBlock:^{
+            NSURL *url=DiaryURL();NSString *text=@"";
+            if(url&&[NSFileManager.defaultManager fileExistsAtPath:url.path]){
+                text=[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL];
+                if(!text.length)text=nil;
+            }
+            BOOL group=GroupURL()!=nil;
+            Main(^{
+                if(!self.unlocked){reply(nil,@"Разблокируй дневник.");return;}
+                if(!url||!text){reply(nil,@"Не удалось прочитать файл.");return;}
+#if TAKT_WIDGET
+                BOOL bell=YES;
+#else
+                BOOL bell=NO;
+#endif
+                reply(@{@"payload":text,@"lock":@(Locked()),@"widget":@(group),@"bell":@(bell),@"route":self.pendingRoute?:@"",@"lowPower":@(NSProcessInfo.processInfo.isLowPowerModeEnabled)},nil);
+                self.pendingRoute=nil;
+            });
+        }];
+    }else if(Equal(action,@"save")){
+        [self.fileIO addOperationWithBlock:^{
+            BOOL ok=IsString(d[@"payload"])&&Save(d[@"payload"],DiaryURL());
+            Main(^{ReplyBool(reply,ok,@"Не удалось записать дневник. Проверь свободное место.");});
+        }];
+    }else if(Equal(action,@"erase")){
+        [self.fileIO addOperationWithBlock:^{
+            NSFileManager *fm=NSFileManager.defaultManager;
+            NSURL *url=DiaryURL(),*projection=GroupURL();
+            BOOL removed=!projection||![fm fileExistsAtPath:projection.path]||[fm removeItemAtURL:projection error:NULL];
+            BOOL ok=removed&&url&&(![fm fileExistsAtPath:url.path]||[fm removeItemAtURL:url error:NULL]);
+            Main(^{
+                if(!ok){reply(nil,@"Не удалось удалить записи. Открой дневник и повтори попытку.");return;}
+                [NSUserDefaults.standardUserDefaults removeObjectForKey:LockKey];
+                SendReminders([NSArray array]);
+                [UNUserNotificationCenter.currentNotificationCenter removeAllDeliveredNotifications];
+#if TAKT_WIDGET
+                TaktReloadWidget();
+                [TaktBellBridge run:@"stop" with:@"" response:^(NSString *state,NSString *failure){reply(@YES,nil);}];
+#else
+                reply(@YES,nil);
+#endif
+            });
+        }];
+    }else if(Equal(action,@"bell")){
+#if TAKT_WIDGET
+        NSString *command=d[@"command"];
+        if((!Equal(command,@"status")&&!Equal(command,@"start")&&!Equal(command,@"stop"))||!IsString(d[@"payload"])){
+            reply(nil,@"Неизвестный режим таймера.");return;
+        }
+        [TaktBellBridge run:command with:d[@"payload"] response:^(NSString *state,NSString *failure){reply(state,failure);}];
+#else
+        reply(nil,@"Эта версия без Live Activities.");
+#endif
+    }else if(Equal(action,@"portal")){
+        // This URL is fixed by the official student instructions. No injected web view, cookies or JS bridge.
+        NSURL *url=[NSURL URLWithString:Portal];
+        if([d[@"external"] boolValue]||Locked()){
+            [UIApplication.sharedApplication openURL:url options:[NSDictionary dictionary] completionHandler:^(BOOL success){
+                ReplyBool(reply,success,@"Не удалось открыть «Мою школу».");
+            }];
+        }else if(!self.presentedViewController){
+            SFSafariViewController *browser=[[SFSafariViewController alloc] initWithURL:url];
+            [self presentViewController:browser animated:YES completion:^{ reply(@YES,nil); }];
+        }else reply(nil,@"Закрой открытое окно и повтори вход.");
+    }else if(Equal(action,@"lock"))[self changeLock:[d[@"enable"] boolValue] reply:reply];
+    else if(Equal(action,@"export"))[self share:d reply:reply];
+    else if(Equal(action,@"scan"))[self scan:reply];
+    else if(Equal(action,@"allowNotifications")){
+        [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert|UNAuthorizationOptionSound completionHandler:^(BOOL granted,NSError *error){
+            Main(^{reply(@(granted),nil);});
+        }];
+    }else if(Equal(action,@"schedule")){
+        SendReminders([d[@"allow"] boolValue]?d[@"items"]:[NSArray array]);reply(@YES,nil);
+    }else if(Equal(action,@"syncWidget")){
+#if TAKT_WIDGET
+        [self.fileIO addOperationWithBlock:^{
+            NSURL *file=GroupURL();
+            if(!file||!IsString(d[@"payload"])){Main(^{reply(nil,@"Нет доступа к виджету.");});return;}
+            NSString *old=[NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:NULL];
+            // Only the opt-in projection can refresh after relock. The full
+            // diary and share-sheet temporary files always use Complete.
+            BOOL changed=![old isEqualToString:d[@"payload"]];
+            BOOL ok=!changed||WriteProtectedFile(d[@"payload"],file,NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication);
+            Main(^{
+                if(ok&&changed)TaktReloadWidget();
+                ReplyBool(reply,ok,@"Не удалось обновить виджет.");
+            });
+        }];
+#else
+        reply(@NO,nil);
+#endif
+    }else if(Equal(action,@"haptic")){
+        UIImpactFeedbackGenerator *h=[[UIImpactFeedbackGenerator alloc] initWithStyle:Equal(d[@"strength"],@"success")?UIImpactFeedbackStyleMedium:UIImpactFeedbackStyleLight];
+        [h impactOccurred];reply(@YES,nil);
+    }else reply(nil,@"Неизвестная команда.");
+}
+@end
+
+// Window size belongs to the scene and can change mid-edit, including between displays.
+@interface TaktDelegate:UIResponder<UIApplicationDelegate,UNUserNotificationCenterDelegate>
+@property(nonatomic,weak) TaktController *root;
+@property(nonatomic,copy) NSString *pendingRoute;
+@end
+@interface TaktScene:UIResponder<UIWindowSceneDelegate>
+@property(nonatomic,strong) UIWindow *window;
+@property(nonatomic,strong) TaktController *root;
+@end
+@implementation TaktScene
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options{
+    if(![scene isKindOfClass:UIWindowScene.class])return;
+    TaktDelegate *delegate=(TaktDelegate *)UIApplication.sharedApplication.delegate;
+    self.root=[TaktController new];delegate.root=self.root;
+    NSString *route=options.notificationResponse.notification.request.content.userInfo[@"route"];
+    self.root.pendingRoute=route?:WidgetRoute(options.URLContexts.anyObject.URL)?:delegate.pendingRoute;delegate.pendingRoute=nil;
+    self.window=[[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    self.window.rootViewController=self.root;
+    [self.window makeKeyAndVisible];
+}
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts{
+    [self.root go:WidgetRoute(contexts.anyObject.URL)];
+}
+- (void)sceneDidBecomeActive:(UIScene *)scene{[self.root activate];}
+- (void)sceneWillResignActive:(UIScene *)scene{[self.root mask];}
+- (void)sceneDidEnterBackground:(UIScene *)scene{[self.root suspend];}
+- (void)sceneDidDisconnect:(UIScene *)scene{
+    [self.root suspend];
+    [self.root.web.configuration.userContentController removeScriptMessageHandlerForName:@"takt" contentWorld:WKContentWorld.pageWorld];
+    self.root=nil;self.window=nil;
+}
+@end
+@implementation TaktDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options{
+    [UNUserNotificationCenter currentNotificationCenter].delegate=self;
+    return YES;
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response withCompletionHandler:(void (^)(void))completion{
+    NSString *route=response.notification.request.content.userInfo[@"route"];
+    Main(^{if(self.root)[self.root go:route];else self.pendingRoute=route;completion();});
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completion{
+    completion(UNNotificationPresentationOptionBanner|UNNotificationPresentationOptionSound);
+}
+@end
+int main(int argc,char **argv){
+    @autoreleasepool{return UIApplicationMain(argc,argv,nil,@"TaktDelegate");}
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07070a">
+  <title>Такт · Дневник</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="core.js"></script>
+  <script defer src="transfer.js"></script>
+  <script defer src="assistant.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="dynamics.js"></script>
+  <script defer src="motion.js"></script>
+  <script defer src="layout.js"></script>
+  <script defer src="widget.js"></script>
+  <script defer src="transitions.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <canvas aria-hidden="true" id="weather"></canvas>
+  <div id="shell">
+    <main id="main"></main>
+    <nav id="nav" aria-label="Разделы"></nav>
+  </div>
+  <div id="modal"></div>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <div id="announce" class="sr" role="status"></div>
+</body>
+</html>

@@ -1,0 +1,74 @@
+/* Injected ONLY by --simulator --smoke. Run only on an empty disposable simulator. */
+(async function(){
+  "use strict";
+  const send=(action,msg={})=>window.webkit.messageHandlers.takt.postMessage({action,...msg});
+  const $=s=>document.querySelector(s);
+  const pause=n=>new Promise(resolve=>setTimeout(resolve,n));
+  const require=(v,hint)=>{if(!v)throw Error(hint);};
+  const expect=async fn=>{
+    for(let i=0;i<200;i++){
+      const v=await fn();if(v)return v;
+      await pause(50);
+    }
+    throw Error("Did not reach "+fn.toString().slice(0,125));
+  };
+  const action=async key=>{
+    const button=await expect(()=>$('[data-action="'+key+'"]:not([inert] *)'));
+    button.click();await pause(100);
+  };
+  const report=payload=>send("report",{payload:JSON.stringify(payload)});
+  const runErrors=[];
+  window.addEventListener("error",event=>runErrors.push(event.message));
+  window.addEventListener("unhandledrejection",event=>runErrors.push(String(event.reason)));
+  try{
+    await expect(()=>$('[data-action="setup"]')||$(".page"));
+    const boot=await send("load");
+    const restarting=!!boot.payload;
+    if(!restarting){
+      await action("setup");
+      const editor=await expect(()=>$("#setupForm"));
+      editor.elements.name.value="Такт";editor.elements.group.value="9 А";
+      editor.requestSubmit();
+      await expect(()=>$(".home-head"));
+      await pause(200);
+      await action("tab:lessons");await action("addSchedule");await action("new:lessons");
+      const lesson=await expect(()=>$("#editForm"));
+      lesson.elements.subject.value="Геометрия";
+      lesson.elements.from.value="10:00";lesson.elements.to.value="10:45";
+      lesson.elements.room.value="309";lesson.requestSubmit();
+      await expect(()=>$(".lesson"));
+      await pause(430);
+      await action("add");await action("new:tasks");
+      const item=await expect(()=>$("#editForm"));
+      item.elements.subject.value="Геометрия";item.elements.text.value="Задачи 7 и 8";
+      item.requestSubmit();await expect(()=>!$(".sheet"));
+      await action("settings");await action("widget");
+      await expect(()=>$(".wg-card"));
+      if(boot.widget){
+        await action("toggle:widget");
+        const projection=await expect(async()=>{
+          const raw=await send("inspectProjection");
+          return raw&&JSON.parse(raw).days.length===35&&JSON.parse(raw);
+        });
+        require(projection.days[0].lessons[0]?.subject==="Геометрия","App Group lost the lesson");
+        require(!projection.tasks&&!JSON.stringify(projection).includes("Задачи 7"),"Invalid projection");
+      }
+      $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
+    }
+    const db=JSON.parse((await send("load")).payload);
+    require(db.profile.name==="Такт"&&db.tasks.length===1&&db.lessons.length===1,"Read or write failure");
+    await action("tab:tasks");await expect(()=>$(".task-body"));
+    require($(".task-body").textContent.includes("Задачи 7"),"Task missing");
+    await action("tab:grades");await expect(()=>$(".page.grades"));
+    await action("tab:home");await expect(()=>$(".dots-clock"));await pause(1200);
+    require($(".dots-clock").width>1&&$(".bubble"),"Empty clock or homework field");
+    require([...document.querySelectorAll(".page,.pane,#nav")].every(e=>e.scrollWidth<=e.clientWidth+3),"Layout overflow");
+    const root=document.documentElement;
+    require(root.dataset.geometry==="native"&&root.style.getPropertyValue("--nt")!=="","No scene geometry");
+    require(!runErrors.length,runErrors.join(" | "));
+    await report({ok:true,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
+      axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio});
+  }catch(error){
+    await report({ok:false,error:String(error),events:runErrors});
+  }
+})();

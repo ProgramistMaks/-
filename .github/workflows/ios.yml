@@ -1,0 +1,77 @@
+name: iOS and iPhone Duo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-ios:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check ios]')
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      TZ: Europe/Moscow
+    steps:
+      - name: Check out app sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose Xcode with iOS 27.1 or later
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, re
+          candidates=[]
+          for xcode in pathlib.Path('/Applications').glob('Xcode_*.app'):
+              v=re.fullmatch(r'Xcode_(\d+)\.(\d+)(?:\.(\d+))?\.app',xcode.name)
+              if v:
+                  version=tuple(int(n or 0) for n in v.groups())
+                  if version >= (27,1,0):
+                      candidates.append((version, str(xcode/'Contents/Developer')))
+          if not candidates:
+              raise SystemExit('Install Xcode 27.1 or later with an iPhone Duo runtime.')
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              print('DEVELOPER_DIR='+max(candidates)[1],file=f)
+          PY
+      - name: Verify the two schedule engines
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun simctl list runtimes
+          python3 Tools/check.py
+      - name: Compile the standalone arm64 build
+        run: |
+          python3 Tools/package.py --require-duo
+          python3 Tools/verify.py --require-duo
+      - name: Compile the WidgetKit build with a shared App Group
+        run: |
+          python3 Tools/package.py --widget --require-duo
+          python3 Tools/verify.py --widget --require-duo
+      - name: Exercise the app twice on each simulator
+        run: |
+          python3 Tools/package.py --widget --simulator --smoke --require-duo
+          python3 Tools/simulator.py --device both
+      - name: Retain simulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Simulator-results
+          path: artifacts/Simulator
+          if-no-files-found: warn
+          retention-days: 5
+      - name: Retain unsigned test builds
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Takt-unsigned
+          path: |
+            build/Takt-unsigned.ipa
+            build/Takt-Widget-unsigned.ipa
+            build/Takt.entitlements
+          if-no-files-found: error
+          retention-days: 5
