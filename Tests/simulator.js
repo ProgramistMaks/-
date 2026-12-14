@@ -22,6 +22,7 @@
   window.addEventListener("unhandledrejection",event=>runErrors.push(String(event.reason)));
   try{
     await expect(()=>$('[data-action="setup"]')||$(".page"));
+    await expect(async()=>await send("inspectOpening"));
     if(await send("poseMode")){
       await expect(()=>$(".home-head"));
       await action("add");await action("new:tasks");

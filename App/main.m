@@ -11,6 +11,7 @@
 #import <ImageIO/ImageIO.h>
 #import <SafariServices/SafariServices.h>
 #import "SchoolPaste.h"
+#import "Opening.h"
 #endif
 
 typedef void (^Reply)(id, NSString *);
@@ -109,6 +110,9 @@ extern void TaktReloadWidget(void);
 @property(nonatomic,strong) NSOperationQueue *fileIO;
 @property(nonatomic,strong) NSURL *startURL;
 @property(nonatomic,strong) UIView *cover;
+#if !defined(TAKT_PORTABLE_BUILD)
+@property(nonatomic,strong) TaktOpening *opening;
+#endif
 @property(nonatomic,strong) LAContext *auth;
 @property(nonatomic,copy) Reply scanReply;
 @property(nonatomic,copy) NSString *pendingRoute;
@@ -180,9 +184,64 @@ extern void TaktReloadWidget(void);
     [super viewSafeAreaInsetsDidChange];
     [self updateGeometry];
 }
+#if !defined(TAKT_PORTABLE_BUILD)
+- (void)showOpening {
+    [self.opening removeFromSuperview];
+    TaktOpening *opening=[[TaktOpening alloc] initWithFrame:self.view.bounds];
+    [opening.retry addTarget:self action:@selector(retryOpening) forControlEvents:UIControlEventTouchUpInside];
+    self.opening=opening;
+    [self.view insertSubview:opening belowSubview:self.cover];
+    __weak TaktOpening *pending=opening;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        [pending allowRetry];
+    });
+}
+- (void)retryOpening {
+    if(!self.unlocked||self.inBackground||!self.opening)return;
+    self.started=NO;
+    [self reveal];
+}
+- (void)acceptFirstFrame:(WKWebView *)webView {
+    TaktOpening *panel=self.opening;
+    if(!panel)return;
+    // The local documents also draw a recovery view on a storage error. Either
+    // view is ready once the first child exists and a render pass has occurred.
+    NSString *paint=@"const root=document.getElementById('main');if(!root)return false;"
+        "if(!root.childElementCount)await new Promise(resolve=>{"
+        "const edits=new MutationObserver(()=>{if(root.childElementCount){edits.disconnect();resolve();}});"
+        "edits.observe(root,{childList:true});});"
+        "await new Promise(resolve=>{const fallback=setTimeout(resolve,700);"
+        "requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(fallback);resolve();}));});"
+        "return true;";
+    __weak TaktController *weakSelf=self;
+    [webView callAsyncJavaScript:paint arguments:@{} inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
+              completionHandler:^(id painted,NSError *error){
+        TaktController *owner=weakSelf;
+        if(!owner||owner.opening!=panel)return;
+        if(error||![painted boolValue]){[panel allowRetry];return;}
+        owner.opening=nil;
+        if(UIAccessibilityIsReduceMotionEnabled()||NSProcessInfo.processInfo.isLowPowerModeEnabled){
+            [panel removeFromSuperview];return;
+        }
+        panel.userInteractionEnabled=NO;
+        [UIView animateWithDuration:.18 delay:0 options:UIViewAnimationOptionCurveEaseOut
+                  animations:^{panel.alpha=0;}
+                  completion:^(BOOL done){[panel removeFromSuperview];}];
+    }];
+}
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if(error.code!=NSURLErrorCancelled)[self.opening allowRetry];
+}
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if(error.code!=NSURLErrorCancelled)[self.opening allowRetry];
+}
+#endif
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation{
     self.lastGeometry=nil;
     [self updateGeometry];
+#if !defined(TAKT_PORTABLE_BUILD)
+    [self acceptFirstFrame:webView];
+#endif
 }
 
 - (void)readingOptionsChanged:(NSNotification *)notification {
@@ -243,6 +302,9 @@ extern void TaktReloadWidget(void);
     self.cover.hidden=YES;
     if(!self.started){
         self.started=YES;
+#if !defined(TAKT_PORTABLE_BUILD)
+        [self showOpening];
+#endif
         [self.web loadFileURL:self.startURL allowingReadAccessToURL:self.startURL.URLByDeletingLastPathComponent];
     }else{
         [self.web evaluateJavaScript:NSProcessInfo.processInfo.isLowPowerModeEnabled?@"window.taktResume?.(true)":@"window.taktResume?.(false)" completionHandler:nil];
@@ -476,6 +538,11 @@ static NSString *RecognizeText(NSData *bytes){
     NSString *action=d[@"action"];
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
     // Compiled exclusively into the disposable, isolated CI simulator.
+    if(Equal(action,@"inspectOpening")){
+        BOOL cleared=self.opening==nil;
+        for(UIView *v in self.view.subviews)if([v isKindOfClass:TaktOpening.class])cleared=NO;
+        reply(@(cleared),nil);return;
+    }
     if(Equal(action,@"pasteFixture")){[self pasteSchool:d reply:reply];return;}
     if(Equal(action,@"sizeFixture")){
         // Resize the same real WKWebView, not the physical device. No synthetic

@@ -34,6 +34,7 @@ native_test="""
     case "sizeFixture":return new Promise(done=>{
         window.requestedSize=msg.size;window.resizeDone=()=>{window.requestedSize="";done(true);};
     });
+    case "inspectOpening":return true;
     case "poseMode":return !!window.poseMode;
     case "poseReport":window.poseReport=JSON.parse(payload);break;
     case "report":window.result=JSON.parse(payload);break;

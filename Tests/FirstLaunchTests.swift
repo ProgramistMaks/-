@@ -44,7 +44,13 @@ final class FirstLaunchTests: XCTestCase {
             button.tap()
         }
 
-        _ = find("Настроить дневник")
+        let onboard = find("Настроить дневник")
+        let until = Date(timeIntervalSinceNow: 30)
+        while !onboard.isHittable && Date() < until {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+        }
+        XCTAssertTrue(onboard.isHittable)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.1))
         shot("1-onboarding")
         press("Моя школа", includes: true)
         _ = find("Войти через Госуслуги")

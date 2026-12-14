@@ -109,7 +109,7 @@ jobs:
           retention-days: 5
 
   standalone:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check standalone]')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check standalone]') || startsWith(github.event.head_commit.message, '[check ios]')
     runs-on: xcode-27
     timeout-minutes: 42
     env:

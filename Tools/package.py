@@ -30,6 +30,7 @@ def plist(p,items):p.write_bytes(plistlib.dumps(items,fmt=plistlib.FMT_BINARY))
 version="16.2" if widget else "16.0"
 plist(app/"Info.plist",dict(CFBundleName="Takt",CFBundleDisplayName="Такт",CFBundleDevelopmentRegion="ru",CFBundleExecutable="Takt",CFBundleIdentifier=bundle,CFBundleInfoDictionaryVersion="6.0",CFBundlePackageType="APPL",CFBundleShortVersionString="1.0",CFBundleVersion="1",CFBundleLocalizations=["ru"],CFBundleSupportedPlatforms=["iPhoneSimulator" if sim else "iPhoneOS"],MinimumOSVersion=version,LSRequiresIPhoneOS=True,UIDeviceFamily=[1],UIRequiredDeviceCapabilities=["arm64"] if not sim else [],UIApplicationSceneManifest={"UIApplicationSupportsMultipleScenes":False,"UISceneConfigurations":{"UIWindowSceneSessionRoleApplication":[{"UISceneConfigurationName":"Main","UISceneDelegateClassName":"TaktScene"}]}},UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight","UIInterfaceOrientationPortraitUpsideDown"],UILaunchScreen={},UIUserInterfaceStyle="Dark",UIStatusBarStyle="UIStatusBarStyleLightContent",UIViewControllerBasedStatusBarAppearance=True,CFBundleIconFiles=["AppIcon60x60"],CFBundleIcons={"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60x60"],"UIPrerenderedIcon":True}},NSFaceIDUsageDescription="Разблокировать твой дневник на этом iPhone.",NSPhotoLibraryUsageDescription="Выбери фото профиля или снимок расписания.",NSCameraUsageDescription="Сделать фото для профиля дневника.",ITSAppUsesNonExemptEncryption=False))
 config=plistlib.loads((app/"Info.plist").read_bytes())
+config["UILaunchScreen"]={"UIImageName":"AppIcon60x60","UIImageRespectsSafeAreaInsets":True}
 config["CADisableMinimumFrameDurationOnPhone"]=True
 config["CFBundleURLTypes"]=[dict(CFBundleURLName=bundle+".navigation",CFBundleURLSchemes=["takt-school"])]
 if widget:
@@ -97,7 +98,7 @@ else:
     if "--require-duo" in sys.argv and not supports_duo:
         raise SystemExit("Full iPhone Duo mode requires the iOS 27.1 or later SDK.")
     clang=["xcrun","--sdk",sdk,"clang","-target",triple,"-isysroot",sdkpath,*flags]
-    link=[x for fw in [*frameworks,"ImageIO"] for x in ("-framework",fw)]
+    link=[x for fw in [*frameworks,"ImageIO","QuartzCore"] for x in ("-framework",fw)]
     if not widget:
         run(*clang,"App/main.m",*link,"-o",entry)
     else:
