@@ -60,9 +60,15 @@ final class HingeTests: XCTestCase {
             settle("portrait",app)
             // Separately require a real scene-deactivation cycle and the same draft,
             // even if this CoreSimulator runtime did not rescale its outer window.
-            device.press(.home)
-            let background = app.wait(for: .runningBackground, timeout: 8)
-            XCTAssertTrue(background || app.state == .runningBackgroundSuspended)
+            // On multi-display CoreSimulator a Home command can reach a different
+            // display. Activate a real second app on this disposable device instead.
+            // No settings are read or changed. The in-app scene callback and the
+            // same WebKit session must both be present in the subsequent report.
+            let settings = XCUIApplication(bundleIdentifier:"com.apple.Preferences")
+            settings.launch()
+            XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 45))
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2.5))
+            print("TAKT_OTHER_APP",settings.state.rawValue,"diary state",app.state.rawValue)
             app.activate()
             XCTAssertTrue(close.waitForExistence(timeout: 30))
             settle("resume",app)

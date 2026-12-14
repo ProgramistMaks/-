@@ -24,8 +24,16 @@ with sync_playwright() as pw:
         const box=n=>n.getBoundingClientRect(),edge=doc.dataset.edge,r=box(nav);
         const boundary=val=>parseInt(getComputedStyle(doc).getPropertyValue('--'+val))||0;
         const issues=[];
-        if(edge==='right'&&r.x<innerWidth-105)issues.push("right rail misplaced");
-        if(edge==='left'&&r.right>105)issues.push("left rail misplaced");
+        if(edge){
+          // A conventional landscape phone keeps the whole right inset free.
+          // Duo can share a vertical system strip below the camera and status area.
+          const space=edge==="right"?innerWidth-r.right:r.left;
+          const inset=boundary(edge==="right"?"nr":"nl");
+          if(doc.classList.contains("shared-edge")){
+            if(space<3||space>17)issues.push("misplaced shared rail");
+          }else if(Math.abs(space-inset)>1)issues.push("unsafe landscape inset "+space+" vs "+inset);
+          if(Math.abs(r.width-boundary("navwidth"))>1)issues.push("incorrect rail width");
+        }
         const lens=nav.querySelector('.lens'),btn=nav.querySelector('.on');
         if(lens&&btn&&Math.abs(box(lens).x-box(btn).x)>2)issues.push('selection drifted');
         const collides=(r,b)=>Math.min(r.right,b.right)-Math.max(r.left,b.left)>2&&Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>2;
@@ -51,6 +59,12 @@ with sync_playwright() as pw:
     }""")
     if more:errors.append(name+": "+str(more))
  cases={
+    # Portrait insets observed on the two iOS 27.2 simulators. Horizontal
+    # layouts below are fixtures to catch clipped editing controls on rotation.
+    "pro":(402,874,0,[62,0,34,0]),
+    "pro-horizontal":(874,402,0,[0,62,21,62]),
+    "duo-outer":(466,678,1,[0,84,34,0],[0,0,0,0],[174,34]),
+    "duo-side":(678,466,1,[0,84,21,0],[0,0,0,0],[105,21]),
     "outer":(466,678,1,[8,5,14,4],[0,0,0,0],[104,10]),
     "outer-reserved":(466,678,1,[0,84,0,0],[0,0,0,0],[151,0]),
     "outer-mirrored":(466,678,-1,[0,0,0,84],[0,0,0,0],[0,151]),
@@ -86,7 +100,11 @@ with sync_playwright() as pw:
     audit(name+"-editor")
     assert p.input_value("textarea[name=text]")=="Повторить глаголы на завтра"
     assert p.input_value("input[name=subject]")=="Английский язык"
-    if name in ["book","seated","open"]:shot(name+"-editor")
+    if name in ["book","seated","open","duo-outer","duo-side","pro","pro-horizontal"]:shot(name+"-editor")
+    close=p.locator('.sheet-head [data-action=dismiss]').first
+    rect=close.bounding_box()
+    if not rect or min(rect['x'],rect['y']) < -1 or rect['x']+rect['width'] > params[0]+1 or rect['y']+rect['height'] > params[1]+1:
+        errors.append(name+": editor close button outside screen "+str(rect))
  # A hinge or camera can move without a viewport resize or an orientation event.
  geometry(*cases["open"])
  p.locator("textarea[name=text]").focus()
@@ -124,6 +142,6 @@ with sync_playwright() as pw:
     p.evaluate("s=>window.taktGeometry({w:393,h:852,safe:[59,0,34,0],scale100:s})",scale)
     wait_until(p,"s=>{const c=document.querySelector('.dots-clock');return Math.abs(c.width-c.clientWidth*s/100)<1.1}",arg=scale)
     audit("scale-"+str(scale))
- print("Duo results",errors,flush=True)
+ print("Duo results",len(cases),"viewports",errors,flush=True)
  b.close()
  assert not errors,errors

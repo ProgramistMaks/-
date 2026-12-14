@@ -134,14 +134,14 @@ def run(base,out,device,bundle,folder):
     rotation="TAKT_ROTATION_ONLY:" in log
     fixed="TAKT_UNCHANGED_ORIENTATION:" in log
     resume="TAKT_NO_HINGE:" in log
-    if resume and ((rotation == fixed) or "TAKT_RESUME:" not in log):
+    if resume and ((rotation == fixed) or "TAKT_OTHER_APP" not in log or "TAKT_RESUME:" not in log):
         raise RuntimeError("Incomplete report for the non-hinge simulator scenario")
     check_events(events,rotation=rotation,resume=resume)
     if resume:
         print("UNAVAILABLE · No simulator hinge on this XCTest runtime",flush=True)
         if fixed:print("UNAVAILABLE · Orientation commands did not rotate this Duo window",flush=True)
         else:print("PASS · Native landscape and portrait retained the editor",flush=True)
-        print("PASS · Returning from the iOS Home Screen retained the editor session and draft",flush=True)
+        print("PASS · Returning from another iOS app retained the editor session and draft",flush=True)
     else:
         print("PASS · XCTest and the diary retained the editor across displays and the active fold.",flush=True)
 
