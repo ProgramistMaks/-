@@ -22,6 +22,35 @@
   window.addEventListener("unhandledrejection",event=>runErrors.push(String(event.reason)));
   try{
     await expect(()=>$('[data-action="setup"]')||$(".page"));
+    if(await send("poseMode")){
+      await expect(()=>$(".home-head"));
+      await action("add");await action("new:tasks");
+      const editor=await expect(()=>$("#editForm"));
+      const ss="Русский язык",draft="Упражнение 314. Выписать окончания.";
+      editor.elements.subject.value=ss;
+      editor.elements.text.value=draft;
+      const session=Date.now()+"-"+Math.random().toString(16).slice(2,8);
+      let signature="",observed="",lastChange=performance.now();
+      const poses=[];
+      const poll=async()=>{
+        const root=document.documentElement;
+        const button=$(".sheet-head [data-action=dismiss]");
+        const r=button?.getBoundingClientRect();
+        const inside=r&&r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;
+        const phase={w:innerWidth,h:innerHeight,axis:root.dataset.axis,edge:root.dataset.edge,
+          folded:root.classList.contains("folded"),ready:root.dataset.geometry==="native",
+          draft:editor.isConnected&&editor.elements.subject.value===ss&&editor.elements.text.value===draft,
+          button:!!inside,session};
+        const key=JSON.stringify(phase);
+        if(key!==observed){observed=key;lastChange=performance.now();}
+        if(key!==signature&&performance.now()-lastChange>490){
+          signature=key;poses.push(phase);
+          await send("poseReport",{payload:JSON.stringify(poses)});
+        }
+        if(poses.length<64)setTimeout(poll,120);
+      };
+      await pause(470);await poll();return;
+    }
     const boot=await send("load");
     const restarting=!!boot.payload;
     let widgetInspection=null;

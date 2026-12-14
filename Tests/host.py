@@ -28,6 +28,8 @@ native_test="""
     case "syncWidget":projection=msg.payload;break;
     case "nativeChecks":return {projection:!!projection, renders:8, simulated:true};
     case "inspectProjection":return projection;
+    case "poseMode":return !!window.poseMode;
+    case "poseReport":window.poseReport=JSON.parse(payload);break;
     case "report":window.result=JSON.parse(payload);break;
     default:throw new Error("Unknown bridge action "+action);
    }

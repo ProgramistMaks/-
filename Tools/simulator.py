@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Install on a NEW CoreSimulator device, verify cold launches, then discard our device."""
-import argparse, json, os, plistlib, subprocess, sys, time, uuid, shutil
+import argparse, json, os, plistlib, subprocess, sys, time, uuid, shutil, struct
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -69,7 +69,17 @@ def wait_report(path):
         time.sleep(0.35)
     raise RuntimeError("No report from the actual simulator. See the saved screenshot.")
 
-def exercise(test, bundle, expected_widget):
+def capture(device, path, duo):
+    display=["--display=1"] if duo else []
+    sim("io",device,"screenshot",*display,path,check=True,timeout=100)
+    header=path.read_bytes()[:24]
+    if header[:8]!=bytes.fromhex("89504e470d0a1a0a") or len(header)!=24:
+        raise RuntimeError("Invalid iOS screenshot")
+    width,height=struct.unpack_from(">II",header,16)
+    if min(width,height)<640:raise RuntimeError("iOS screenshot is too small")
+    print("Device screenshot",path.name,width,height,flush=True)
+
+def exercise(test, bundle, expected_widget, with_hinge=False):
     model, _, runtime = test
     key=model.replace(" ","-")+"-"+runtime.split(".")[-1]
     with temporary_device(*test) as device:
@@ -102,13 +112,19 @@ def exercise(test, bundle, expected_widget):
                 print("App diagnostics",log[-1400:],flush=True)
                 raise
             finally:
-                sim("io",device,"screenshot",prefix.with_suffix(".png"),check=False,timeout=40)
-                sim("terminate",device,bundle,check=False,timeout=30)
+                try:
+                    capture(device,prefix.with_suffix(".png"),model=="iPhone Duo")
+                finally:
+                    sim("terminate",device,bundle,check=False,timeout=45)
             report.unlink()
+        if with_hinge and model=="iPhone Duo":
+            import hinge
+            hinge.run(ROOT/"build",OUT,device,bundle,report.parent)
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--device",choices=("both","duo","iphone"),default="both")
+    parser.add_argument("--hinge",action="store_true",help="Drive an actual iPhone Duo simulator hinge with XCTest.")
     args=parser.parse_args()
     if sys.platform!="darwin":raise SystemExit("Requires Xcode 27.1+ on macOS.")
     if not (APP/"Web"/"simulator.js").is_file():raise SystemExit("Build first with --simulator --smoke")
@@ -118,4 +134,4 @@ if __name__=="__main__":
     listing=json.loads(sim("list","--json"))
     modes=(True,False) if args.device=="both" else (args.device=="duo",)
     for duo in modes:
-        exercise(select(listing,duo,version),info["CFBundleIdentifier"],"TaktAppGroup" in info)
+        exercise(select(listing,duo,version),info["CFBundleIdentifier"],"TaktAppGroup" in info,args.hinge)

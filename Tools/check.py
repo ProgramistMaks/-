@@ -33,7 +33,7 @@ def main():
     run(*swift,"-frontend","-parse","-D","TAKT_DUO_SDK","Shared/Plan.swift","Shared/Bell.swift",
         "Widget/SchoolWidget.swift","Widget/BellWidget.swift","App/WidgetLink.swift","Tests/NativeCapture.swift")
     run(*swift,"-frontend","-parse","-D","TAKT_SNAPSHOT","-target","arm64-apple-ios16.2-simulator",
-        "Widget/SchoolWidget.swift","Tests/NativeCapture.swift")
+        "Widget/SchoolWidget.swift","Tests/NativeCapture.swift","Tests/HingeTests.swift")
     run(PY,"-m","unittest","discover","-s","Tests","-p","test_*.py","-v")
     run("node","Tests/benchmark.js")
     if args.portable:

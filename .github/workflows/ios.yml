@@ -12,7 +12,7 @@ jobs:
   verify-ios:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check ios]')
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 39
     env:
       TZ: Europe/Moscow
     steps:
@@ -55,10 +55,13 @@ jobs:
       - name: Build the instrumented simulator app
         id: simulator
         run: python3 -u Tools/package.py --widget --simulator --smoke --require-duo
-      - name: Two iPhone Duo cold starts
-        run: python3 -u Tools/simulator.py --device duo
+      - name: Compile the XCUITest hinge test
+        id: hinge
+        run: python3 -u Tools/hinge.py
+      - name: iPhone Duo restart and physical layout changes
+        run: python3 -u Tools/simulator.py --device duo --hinge
       - name: Two iPhone Pro cold starts
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && steps.hinge.outcome == 'success' }}
         run: python3 -u Tools/simulator.py --device iphone
       - name: Retain simulator diagnostics
         if: always()

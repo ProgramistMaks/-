@@ -393,6 +393,15 @@ static NSString *RecognizeText(NSData *bytes){
     NSString *action=d[@"action"];
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
     // Compiled exclusively into the disposable, isolated CI simulator.
+    if(Equal(action,@"poseMode")){
+        reply(@([NSProcessInfo.processInfo.arguments containsObject:@"-TaktPositions"]),nil);
+        return;
+    }
+    if(Equal(action,@"poseReport")){
+        NSURL *file=[DiaryURL().URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Takt-positions.json"];
+        ReplyBool(reply,IsString(d[@"payload"]) && Save(d[@"payload"],file),@"Hinge report not saved");
+        return;
+    }
     if(Equal(action,@"report")){
         NSURL *file=[DiaryURL().URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Takt-smoke.json"];
         ReplyBool(reply,IsString(d[@"payload"]) && Save(d[@"payload"],file),@"CI report not saved");
