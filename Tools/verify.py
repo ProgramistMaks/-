@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read the actual archive, including Mach-O platform tags. Never installs the package."""
-import argparse, hashlib, plistlib, re, stat, struct, zipfile
+import argparse, json, hashlib, plistlib, re, stat, struct, zipfile
 from pathlib import Path, PurePosixPath
 
 BASE = "Payload/Takt.app/"
@@ -13,7 +13,7 @@ def require(value, message):
 def version(packed):
     return f"{packed>>16}.{packed>>8&255}.{packed&255}"
 
-def binary(data, widget, require_duo, with_widget=False):
+def binary(data, widget, require_duo, with_widget=False,safari=False):
     deployment=MINIMUM | (2 << 8) if with_widget else MINIMUM
     magic, cpu, subtype, kind, ncmds, size, flags, _ = struct.unpack_from("<8I", data)
     require(magic == 0xFEEDFACF and cpu == 0x0100000C and kind == 2, "Need arm64 MH_EXECUTE")
@@ -38,11 +38,14 @@ def binary(data, widget, require_duo, with_widget=False):
         start += length
     require(start == size+32 and main and sdk, "Missing entry point or platform")
     needed = {"WidgetKit","SwiftUI"} if widget else {"UIKit","WebKit","SafariServices","UserNotifications","PhotosUI","Vision","LocalAuthentication"}
-    if with_widget:needed.add("ActivityKit")
+    if safari:
+        needed={"SafariServices"}
+        require(b"SafariWebExtensionHandler" in data and b"Pending-v1.json" in data,"Safari executable missing handler or shared inbox")
+    elif with_widget:needed.add("ActivityKit")
     require(needed.issubset(libs), "Missing frameworks "+str(needed-libs))
-    if not widget:
+    if not widget and not safari:
         require(b"https://www.gosuslugi.ru/school/schedule" in data, "Unexpected school portal")
-        require(all(key not in data for key in (b"Takt-smoke.json",b"TaktInspection",b"ocrFixture",b"pasteFixture",b"sizeFixture",b"sampleScreen",b"nativeChecks",b"Takt-Snapshot",b"Takt-positions",b"poseMode",b"poseReport",b"inspectOpening")), "Simulator channel in device binary")
+        require(all(key not in data for key in (b"Takt-smoke.json",b"TaktSafariProbe",b"sgoFixture",b"TaktInspection",b"ocrFixture",b"pasteFixture",b"sizeFixture",b"sampleScreen",b"nativeChecks",b"Takt-Snapshot",b"Takt-positions",b"poseMode",b"poseReport",b"inspectOpening")), "Simulator channel in device binary")
         if require_duo:
             require("CoreGraphics" in libs, "Missing geometry framework")
             require(b"TaktOpening" in data and b"acceptFirstFrame:" in data,"Missing native loading view")
@@ -61,7 +64,7 @@ def check_assets(names, html):
     require(paths==expected, "Unexpected or missing web resources "+str(sorted(paths ^ expected)))
     return expected
 
-def validate(archive, widget=False, require_duo=False):
+def validate(archive, widget=False, require_duo=False, safari=None):
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
         require(z.testzip() is None and len(set(names)) == len(names), "Bad ZIP or duplicate entries")
@@ -94,6 +97,33 @@ def validate(archive, widget=False, require_duo=False):
             return binary(read(name),ext,require_duo,widget)
         sdk=executable("Takt")
         extdir = "PlugIns/Now.appex/"
+        safari_dir = "PlugIns/Safari.appex/"
+        has_safari = BASE+safari_dir+"Info.plist" in names
+        if safari is not None:require(safari==has_safari,"Safari packaging mismatch")
+        allowed={extdir+"Info.plist",extdir+"PrivacyInfo.xcprivacy",extdir+"Now"} if widget else set()
+        if has_safari:
+            require(widget,"Missing shared app group build")
+            allowed.update(safari_dir+n for n in ("Safari","Info.plist","PrivacyInfo.xcprivacy","manifest.json",
+                "reader.js","content.js","background.js","popup.html","popup.css","popup.js","icon.png","icon-large.png"))
+            ext_info=plistlib.loads(read(safari_dir+"Info.plist"))
+            require(ext_info["NSExtension"]=={"NSExtensionPointIdentifier":"com.apple.Safari.web-extension",
+                 "NSExtensionPrincipalClass":"SafariWebExtensionHandler"},"Wrong Safari extension point")
+            require(ext_info["CFBundleIdentifier"]==info["CFBundleIdentifier"]+".safari" and
+                 ext_info["CFBundleExecutable"]=="Safari" and ext_info["TaktAppGroup"]==info["TaktAppGroup"],"Safari identifier or App Group mismatch")
+            for key in ("CFBundleShortVersionString","CFBundleVersion","MinimumOSVersion","CFBundleSupportedPlatforms"):
+                require(ext_info[key]==info[key],"Safari "+key+" mismatch")
+            require(z.getinfo(BASE+safari_dir+"Safari").external_attr>>16 & 0o111,"Not executable")
+            require(binary(read(safari_dir+"Safari"),False,require_duo,True,True)==sdk,"Safari platform mismatch")
+            require(b"https://sgo.volganet.ru/" in read("Takt") and b"TaktSafariBridge" in read("Takt"),"Missing native handoff")
+            require(all(n in html for n in ("DiarySync.js","SafariClient.js","SafariClient.css")),"Safari web bridge missing")
+            manifest=json.loads(read(safari_dir+"manifest.json"))
+            scripts=manifest["content_scripts"]
+            require(manifest["manifest_version"]==3 and manifest["permissions"]==["nativeMessaging"] and
+                not set(manifest).intersection({"host_permissions","optional_host_permissions","externally_connectable","web_accessible_resources","optional_permissions"}) and
+                len(scripts)==1 and scripts[0]["matches"]==["https://sgo.volganet.ru/*"] and scripts[0].get("all_frames")==False and
+                scripts[0]["js"]==["reader.js","content.js"] and manifest["background"]["scripts"]==["background.js"],"Unexpected Safari permissions")
+        else:require("SafariClient.js" not in html,"Missing Safari extension")
+        require(set(n[len(BASE):] for n in names if n.startswith(BASE+"PlugIns/"))==allowed,"Unknown or missing extension resources")
         require(any(n.startswith(BASE+"PlugIns/") for n in names)==widget, "Widget packaging mismatch")
         if widget:
             ext=plistlib.loads(read(extdir+"Info.plist"))
@@ -105,14 +135,15 @@ def validate(archive, widget=False, require_duo=False):
         else:
             require("TaktAppGroup" not in info and "NSSupportsLiveActivities" not in info, "Unexpected group in single-bundle app")
     digest=hashlib.sha256(archive.read_bytes()).hexdigest()
-    print(f"PASS · {archive.name} · iOS arm64 · SDK tag {sdk} · WidgetKit={widget} · SHA-256 {digest}")
+    print(f"PASS · {archive.name} · iOS arm64 · SDK tag {sdk} · WidgetKit={widget} · Safari={has_safari} · SHA-256 {digest}")
     return digest
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
+    parser.add_argument("--safari",action="store_true")
     parser.add_argument("--widget",action="store_true")
     parser.add_argument("--require-duo",action="store_true")
     parser.add_argument("archive",nargs="?",type=Path)
     args=parser.parse_args()
-    default=Path("build")/("Takt-Widget-unsigned.ipa" if args.widget else "Takt-unsigned.ipa")
-    validate(args.archive or default,args.widget,args.require_duo)
+    default=Path("build")/("Takt-Safari-unsigned.ipa" if args.safari else "Takt-Widget-unsigned.ipa" if args.widget else "Takt-unsigned.ipa")
+    validate(args.archive or default,args.widget or args.safari,args.require_duo,args.safari)

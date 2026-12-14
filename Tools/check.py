@@ -30,6 +30,9 @@ def main():
     run("node","--test",*(f.relative_to(ROOT) for f in sorted((ROOT/"Tests").glob("*.test.js"))))
     run(*swift,"-warnings-as-errors","Shared/Plan.swift","Shared/Bell.swift","Tests/PlanChecks.swift","-o","build/TestPlan")
     run("build/TestPlan","build/widget.json")
+    run(*swift,"-swift-version","5","-warnings-as-errors","Shared/SafariInbox.swift","Tests/InboxChecks.swift","-o","build/TestInbox")
+    run("build/TestInbox")
+    for f in sorted((ROOT/"Safari").rglob("*.js")):run("node","--check",f.relative_to(ROOT))
     run(*swift,"-frontend","-parse","-D","TAKT_DUO_SDK","Shared/Plan.swift","Shared/Bell.swift",
         "Widget/SchoolWidget.swift","Widget/BellWidget.swift","App/WidgetLink.swift","Tests/NativeCapture.swift")
     sim_swift=["xcrun","--sdk","iphonesimulator","swiftc"] if mac else swift
@@ -48,7 +51,7 @@ def main():
         if args.chromium:engines.append("chromium")
         run(PY,"-u","Tests/flows.py",*engines)
     if args.web:
-        for name in ("opening","bridge","recovery","imports","school","sync_web","widgets","live","duo","interactions","endurance","long_data","rehearsal"):
+        for name in ("opening","bridge","recovery","imports","school","sync_web","safari_web","widgets","live","duo","interactions","endurance","long_data","rehearsal"):
             flags = ["--packaged"] if name=="rehearsal" and args.portable else []
             run(PY,"-u",f"Tests/{name}.py",*flags)
         if args.images:run(PY,"-u","Tests/look.py")

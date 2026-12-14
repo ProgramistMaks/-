@@ -37,6 +37,8 @@ const toggle=(v)=>`<span class="toggle ${v?"on":""}" aria-hidden="true"><i class
 const switchRow=(key,name,title,sub="",val=state.settings[key])=>rail("toggle:"+key,name,title,sub,toggle(val),"",`role="switch" aria-checked="${!!val}"`);
 const marker=()=>`<span class="logo" aria-hidden="true">${Array.from({length:16},(_,i)=>`<i class="d${i}"></i>`).join("")}</span>`;
 const avatar=(big=false,photo=state.profile.avatar)=>`<span class="avatar ${big?"big":""}">${photo?`<img src="${E(photo)}" alt="">`:E(Array.from(state.profile.name.trim())[0]?.toLocaleUpperCase("ru")||"Т")}</span>`;
+const safari=global.TaktSafari?.create({call,icon:I,btn,rail,lead,small,escape:E});
+let safariLink=null,safariPending=false;
 function toast(message,id="",label=""){
   clearTimeout(noticeTimer);
   const el=$("#notice");
@@ -109,14 +111,14 @@ async function eraseLocal(){
   erasing=true;generation++;
   try{
     await pendingSave.catch(()=>{});await systemQueue;await bellQueue.catch(()=>{});
-    await call("erase");state=T.blank();started=false;localLock=false;resetUI();dismiss();render(true,true);
+    await call("erase");safari?.reset();safariLink=null;safariPending=false;state=T.blank();started=false;localLock=false;resetUI();dismiss();render(true,true);
   }finally{erasing=false;}
 }
-async function persist(candidate=state,system=true) {
-  const clean=T.restore(candidate),payload=JSON.stringify(clean);
+async function persist(candidate=state,system=true,link=safariLink) {
+  const clean=T.restore(candidate),payload=JSON.stringify(link?{...clean,sourceIndex:link}:clean);
   check(payload.length<2796203||new TextEncoder().encode(payload).byteLength<=8388608,"Дневник занимает больше 8 МБ. Уменьши размер данных и повтори сохранение.");
   const save=pendingSave.catch(()=>{}).then(async()=>{
-    await call("save",{payload});state=clean;started=true;
+    await call("save",{payload});state=clean;safariLink=link;started=true;
     if(system)void refreshSystem(clean);
   });
   pendingSave=save;
@@ -143,7 +145,7 @@ function intro(){
     <div class="intro-body"><h1>Дневник<br>в твоём <em>ритме</em></h1>
     <p>Уроки, домашние задания и оценки.<br>Всё под рукой, даже без интернета.</p>
     <div class="stack">${B("setup",`<span>Настроить дневник</span>${I("forward",23)}`,"wide primary split")}
-    ${btn("portal","«Моя школа» через Госуслуги","portal","secondary")}</div>
+    ${btn("portal",safari?"Подключить СГО через Safari":"«Моя школа» через Госуслуги","portal","secondary")}</div>
     ${B("restoreFile","Восстановить из копии","quiet wide")}
     </div></div>`;
   return `<div class="setup">${C("welcome","back","Назад")}
@@ -220,7 +222,7 @@ function wall(){
     tasks:droplets,
     assistant:()=>B("ask",`${I("assist",26,"accent")}<span class="grow">Спросить у Такта</span><span class="send-icon">${I("up",18)}</span>`,"assistant row"),
     week:weekChart,
-    portal:()=>B("portal",`<span class="rail-icon">${I("portal",22)}</span><span class="grow"><b>Моя школа</b><small>Расписание на Госуслугах</small></span>${I("exit",18,"muted")}`,"box rail school-rail"),
+    portal:()=>B("portal",`<span class="rail-icon">${I("portal",22)}</span><span class="grow"><b>Моя школа</b><small>${safari?E(safari.subtitle()):"Расписание на Госуслугах"}</small></span>${I("exit",18,"muted")}`,"box rail school-rail"),
     grades:()=>B("tab:grades",`${I("grades",23,"accent")}<span class="grow">Средний балл</span><b>${fixed(average(state.grades))}</b>${I("chevron",16)}`,"box rail")
   };
   return `<div class="wall">${state.settings.layout.filter(k=>!state.settings.hidden.includes(k)).map(k=>views[k]()).join("")}</div>`;
@@ -578,7 +580,7 @@ function settingsView(){
     ${rail("alerts","bell","Напоминания",s.notify?"Включены":"Выключены")}
     ${rail("widget","widget","Виджет «Сейчас»")}</div>
     ${small("Школьные данные")}<div class="box group">
-    ${rail("portal","portal","Моя школа","Официальный портал · Госуслуги")}
+    ${rail("portal","portal","Моя школа",safari?safari.subtitle():"Официальный портал · Госуслуги")}
     ${rail("import:lessons","download","Перенести данные","Текст, снимок экрана или календарь")}
     ${rail("backup","folder","Копии и экспорт")}</div>
     <div class="box group">
@@ -602,6 +604,7 @@ function styleView(){
 }
 
 function portalView(){
+  if(safari)return safari.view();
   const inline=!!native&&!localLock;
   const section=tab==="tasks"?"tasks":tab==="grades"?"grades":"lessons";
   return ["Моя школа",`<div class="stack">
@@ -857,7 +860,7 @@ function modalView(key,p) {
     case "pick":case "copyDay":return [key==="pick"?"К дате":"Скопировать уроки",`<form class="stack" id="dateForm">${field("Дата",input("day",key==="pick"?date:shift(date,1),"","date",'min="1900-01-01" max="2199-12-31" required'))}${key==="copyDay"?lead("На выбранную дату добавятся разовые уроки. Совпадающие по времени занятия будут пропущены."):""}${submit(key==="pick"?"Перейти":"Скопировать")}</form>`];
     case "period":return ["Период",`<div class="box group">${Object.entries(periodNames).map(([v,n])=>rail("periodChoice:"+v,"lessons",n,"",gradePeriod===v?I("check",20,"accent"):"")).join("")}</div>`];
     case "privacy":return ["Конфиденциальность",`<div class="stack">${lead("Записи и фото хранятся на iPhone. Помощник и распознавание текста работают локально. Аналитики и рекламы нет. Системное резервное копирование зависит от настроек iCloud.")}
-    ${lead("«Моя школа» откроется в системном браузере или приложении Госуслуг. Такт не читает пароли, коды и страницу входа. Для переноса данных ты сам выбираешь текст, файл или снимок экрана.")}
+    ${lead(safari?"Расширение «Такт · СГО» переносит видимые записи только с sgo.volganet.ru после твоего разрешения. Пароли и коды не запрашиваются. В разделе «Моя школа» можно выключить перенос.":"«Моя школа» откроется в системном браузере или приложении Госуслуг. Такт не читает пароли, коды и страницу входа. Для переноса данных ты сам выбираешь текст, файл или снимок экрана.")}
     ${lead("Виджет и уведомления могут показать расписание на заблокированном экране. Файлы экспорта содержат данные в открытом виде. Храни их в надёжном месте.")}</div>`];
     case "import":return importView(p);
     case "review":return reviewView();
@@ -1027,6 +1030,15 @@ async function route(action,element){
       $$("input[name=take]").forEach(el=>{el.checked=!preview.excluded.has(+el.value);});
       reviewTally();return;
     }
+    case "sgoEnable":
+      if(!safari)return;
+      await safari.change(true,safariLink);showSheet();$(".sheet-content").scrollTop=0;
+      await call("sgoOpen");return;
+    case "sgoOpen":if(safari)await call("sgoOpen");return;
+    case "sgoRetry":safariPending=!!safari;return;
+    case "sgoDisable":
+      if(!safari)return;
+      await safari.change(false);safariPending=false;showSheet();render();toast("Перенос выключен");return;
     case "openPortal":await call("portal",{external:a==="external"});return;
     case "sample":ask(T.askExamples[+a]);return;
     case "follow":{
@@ -1082,7 +1094,8 @@ async function route(action,element){
       });return;
     case "doRestore":
       if(bellEnabled)await bellAction("stop");
-      await persist(p.data);resetUI();ready=true;lastRoute="";dismiss();render(true,true);toast("Дневник восстановлен");return;
+      if(safari){await safari.change(false);safariPending=false;}
+      await persist(p.data,true,null);resetUI();ready=true;lastRoute="";dismiss();render(true,true);toast("Дневник восстановлен");return;
     case "export":{
       if(a!=="json")check(state.lessons.length||(a==="scriptable"&&state.settings.widgetTasks&&active(state).length),"Сначала добавь уроки.");
       const data=a==="json"?JSON.stringify(state):a==="calendar"?T.exportICS(state):T.scriptable(widgetPayload(state,true));
@@ -1172,7 +1185,7 @@ async function perform(fn){
   if(busy)return;
   busy=true;
   const error=$(".feedback");if(error)error.textContent="";
-  try{await fn();}catch(e){warn(e);}finally{busy=false;}
+  try{await fn();}catch(e){warn(e);}finally{busy=false;if(safariPending)queueMicrotask(pullSafari);}
 }
 async function setPhoto(file){
   check(file.size<20*1024*1024,"Фото должно быть меньше 20 МБ.");
@@ -1286,16 +1299,49 @@ global.taktRoute=value=>{
   }
   openDestination(value);
 };
-global.taktResume=lowPower=>{T.motion.setLowPower(!!lowPower);startPulse();if(started)void refreshSystem();};
+// Merge only when unlocked and no editor, review or destructive action is
+// active. A save is atomic with its source index. Acknowledgment comes last.
+function pullSafari(){
+  if(!safari||!safariPending||!ready||busy||erasing||document.hidden)return;
+  if((!started&&startStep>0)||looking||currentSheet()&&!["portal","settings"].includes(currentSheet().key))return;
+  safariPending=false;
+  void perform(async()=>{
+    const page=currentSheet()?.key;
+    let saved=false;
+    try{
+      const changed=await safari.drain(()=>({diary:state,link:safariLink}),async value=>{
+        await persist(value.diary,true,value.link);
+        revision++;undo=null;saved=true;
+      });
+      if(changed&&page!=="portal"){
+        if(changed.conflicts)toast("Личные правки сохранены. Проверь расхождения в дневнике.");
+        else if(changed.added+changed.updated)toast("СГО · Добавлено "+changed.added+" · Обновлено "+changed.updated);
+        else toast("СГО · Новых записей нет");
+      }
+    }finally{
+      if(saved)render(false);
+      if(page&&currentSheet()?.key===page){showSheet();if(page==="portal")$(".sheet-content").scrollTop=0;}
+    }
+  });
+}
+function requestSafari(){
+  if(safari){safariPending=true;pullSafari();}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&safariPending)pullSafari();});
+global.taktResume=lowPower=>{T.motion.setLowPower(!!lowPower);startPulse();if(started)void refreshSystem();requestSafari();};
 async function init(){
   try{
     const result=await call("load");
     localLock=!!result.lock;widgetOK=!!result.widget;bellEnabled=!!result.bell;T.motion.setLowPower(result.lowPower);
-    if(result.payload){state=T.restore(JSON.parse(result.payload));started=true;}
+    if(result.payload){
+      const stored=JSON.parse(result.payload);
+      state=T.restore(stored);started=true;
+      if(safari)safariLink=stored.sourceIndex||null;
+    }
     fitKeyboard();render(true,true);ready=true;
     if(lastRoute||result.route)global.taktRoute(lastRoute||result.route);
     if(started)void refreshSystem();
-    startPulse();
+    startPulse();requestSafari();
   }catch{
     ready=false;$("#nav").hidden=true;
     $("#main").innerHTML=`<section class="setup"><h1>Не удалось открыть дневник</h1>${lead("Сохранённые данные не изменены. Разблокируй iPhone и попробуй снова.")}

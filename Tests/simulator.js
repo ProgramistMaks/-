@@ -150,7 +150,7 @@
     page.requestSubmit();await expect(()=>$("#reviewForm"));
     require(document.querySelectorAll("#review-records input").length===3,"Incomplete day review");
     $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
-    require(JSON.parse((await send("load")).payload).grades.length===0,"Unconfirmed import was saved");
+    require(JSON.parse((await send("load")).payload).grades.length===(restarting&&window.TaktSafari?1:0),"Unconfirmed import was saved");
     await action("tab:home");await expect(()=>$(".dots-clock"));await pause(1200);
     require($(".dots-clock").width>1&&$(".bubble"),"Empty clock or homework field");
     require([...document.querySelectorAll(".page,.pane,#nav")].every(e=>e.scrollWidth<=e.clientWidth+3),"Layout overflow");
@@ -166,7 +166,26 @@
       require(nav[0]+nav[2]<=clock[0]||nav[0]>=clock[0]+clock[2],"Navigation reaches the clock");
       require(clock[2]>innerWidth-137,"A second strip was reserved for navigation");
     }
-    await report({ok:true,margins,resizeChecks,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
+    let safari=null;
+    if(window.TaktSafari){
+      require(window.isSecureContext&&!!globalThis.crypto?.subtle,"WebCrypto missing in local diary");
+      const box=async command=>JSON.parse(await send("safariBox",{command,argument:""}));
+      if(!restarting)require((await box("enable")).status==="waiting","Consent switch failed");
+      await send("sgoFixture",{corrected:restarting});
+      require((await box("read")).pending,"Missing Swift inbox");
+      window.taktResume(false);
+      await expect(async()=>!(await box("read")).pending);
+      const stored=JSON.parse((await send("load")).payload);
+      require(stored.grades.length===1&&stored.grades[0].value===(restarting?5:4)&&
+        stored.sourceIndex.records.length===1,"Automatic grade reconciliation failed");
+      require(!(await send("inspectProjection")).includes("sourceIndex"),"Index in widget");
+      await action("settings");await action("portal");
+      await expect(()=>$(".sgo-totals"));
+      const layout=$(".sheet-content");
+      require(layout.scrollWidth<=layout.clientWidth+2,"Safari sheet overflow");
+      safari={count:stored.grades.length,value:stored.grades[0].value,queueEmpty:true};
+    }
+    await report({ok:true,margins,resizeChecks,safari,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
       axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio,widgetInspection,ocr});
   }catch(error){
     await report({ok:false,error:String(error),events:runErrors,measured:[innerWidth,innerHeight]});

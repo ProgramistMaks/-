@@ -2,12 +2,16 @@ name: iOS and iPhone Duo
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ios.yml', 'Safari/**', 'Tools/package.py', 'Shared/SafariInbox.swift', 'Tests/simulator.js', 'App/SafariBridge.swift']
 
 permissions:
   contents: read
 
 jobs:
   verify-ios:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 55
     env:
@@ -84,6 +88,7 @@ jobs:
           retention-days: 5
 
   verify-pro:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -105,6 +110,7 @@ jobs:
           retention-days: 5
 
   standalone:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 42
     env:
@@ -122,5 +128,51 @@ jobs:
         with:
           name: Standalone-results
           path: artifacts/FirstLaunch
+          if-no-files-found: warn
+          retention-days: 5
+
+  verify-safari:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, duo]
+    env:
+      TZ: Europe/Moscow
+    steps:
+      - *checkout
+      - *toolchain
+      - name: Validate diary and extension storage
+        if: matrix.device == 'iphone'
+        run: |
+          xcodebuild -version
+          python3 Tools/check.py
+      - name: Build and verify iOS app, Safari extension and widget
+        if: matrix.device == 'iphone'
+        run: |
+          python3 -u Tools/package.py --widget --safari --require-duo
+          python3 Tools/verify.py --safari --require-duo
+          python3 Tests/release.py --safari build
+      - name: Retain unsigned Safari test build
+        if: matrix.device == 'iphone'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Safari-build
+          path: |
+            build/Takt-Safari-unsigned.ipa
+            build/Takt.entitlements
+          if-no-files-found: error
+          retention-days: 5
+      - name: Build and install simulator host with both extensions
+        run: python3 -u Tools/package.py --widget --safari --simulator --smoke --require-duo
+      - name: Check Safari mailbox, cold start and grade correction
+        run: python3 -u Tools/simulator.py --device "${{ matrix.device }}"
+      - name: Retain test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Safari-${{ matrix.device }}
+          path: artifacts/Simulator
           if-no-files-found: warn
           retention-days: 5

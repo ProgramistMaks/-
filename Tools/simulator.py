@@ -112,6 +112,9 @@ def exercise(test, bundle, expected_widget, with_hinge=False):
                 prefix.with_suffix(".json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
                 if not (result.get("ok") and result["pass"]==attempt and result["widget"]==expected_widget):
                     raise RuntimeError("Smoke test failed: "+repr(result))
+                if (APP/"PlugIns/Safari.appex").is_dir():
+                    if result.get("safari")!={"count":1,"value":3+attempt,"queueEmpty":True}:
+                        raise RuntimeError("Safari import and repeat did not pass")
                 if expected_widget and attempt==1:
                     shots=list(report.parent.glob("Takt-Snapshot-*.png"))
                     if len(result.get("resizeChecks",[]))!=4:raise RuntimeError("Not all WKWebView size fixtures were verified")

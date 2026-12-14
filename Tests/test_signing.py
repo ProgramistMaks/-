@@ -75,3 +75,16 @@ class SigningTests(unittest.TestCase):
                 profile_ids(main)
         with self.assertRaisesRegex(ValueError, "widget profile"):
             profile_ids(self.profile, self.profile)
+
+    def test_safari_group_must_be_common_to_all_targets(self):
+        main=deepcopy(self.profile)
+        widget=deepcopy(main)
+        widget["Entitlements"][APPID]+=".now"
+        safari=deepcopy(main)
+        safari["Entitlements"][APPID]+=".safari"
+        safari["Entitlements"][GROUP]=["group.org.example.school"]
+        self.assertEqual(profile_ids(main,widget,safari=safari),("org.example.school","group.org.example.school"))
+        for bad in (None,widget,main):
+            with self.assertRaises(ValueError): profile_ids(main,bad if bad is None else widget,safari=bad or safari)
+        safari["Entitlements"][GROUP]=["group.different"]
+        with self.assertRaises(ValueError):profile_ids(main,widget,safari=safari)

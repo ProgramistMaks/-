@@ -1,6 +1,6 @@
 /* Internal records, downstream from an approved school data adapter.
  * No login handling, web pages, request paths or account secrets here.
- * This module is kept out of the IPA until a provider is available. */
+ * The Safari build consumes visible records from the local extension inbox. */
 (function(root,factory){
   if(typeof module!=="undefined")module.exports=factory(require("../App/Web/core"));
   else root.DiarySync=factory(root.Takt);

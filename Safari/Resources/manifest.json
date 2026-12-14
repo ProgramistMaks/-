@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Такт · СГО",
+  "short_name": "Такт",
+  "version": "1.2.0",
+  "description": "Сохраняет видимые уроки, задания и оценки из СГО Волгоградской области в дневнике на этом iPhone.",
+  "icons": {"120":"icon.png","180":"icon-large.png"},
+  "action": {"default_title":"Такт · СГО", "default_popup":"popup.html", "default_icon":"icon.png"},
+  "permissions": ["nativeMessaging"],
+  "background": {"scripts":["background.js"],"type":"module"},
+  "content_scripts": [
+    {
+      "matches": ["https://sgo.volganet.ru/*"],
+      "exclude_matches": [
+        "https://sgo.volganet.ru/*login*",
+        "https://sgo.volganet.ru/*auth*",
+        "https://sgo.volganet.ru/*esia*",
+        "https://sgo.volganet.ru/*password*",
+        "https://sgo.volganet.ru/*account*"
+      ],
+      "all_frames": false,
+      "run_at": "document_idle",
+      "js": ["reader.js", "content.js"]
+    }
+  ],
+  "content_security_policy": {"extension_pages":"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'"}
+}

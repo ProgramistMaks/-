@@ -75,9 +75,19 @@ static void SendReminders(NSArray *items){
         [center addNotificationRequest:request withCompletionHandler:nil];
     }
 }
+#if TAKT_SAFARI
+@interface TaktSafariBridge:NSObject
++ (NSString *)process:(NSString *)command with:(NSString *)argument;
+@end
+#endif
 #if TAKT_WIDGET
 extern void TaktReloadWidget(void);
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
+#if TAKT_SAFARI
+@interface TaktSafariProbe:NSObject
++ (BOOL)push:(BOOL)corrected;
+@end
+#endif
 @interface TaktInspection:NSObject
 + (NSDictionary *)collect;
 + (NSData *)sampleScreen;
@@ -538,6 +548,15 @@ static NSString *RecognizeText(NSData *bytes){
     NSString *action=d[@"action"];
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
     // Compiled exclusively into the disposable, isolated CI simulator.
+#if TAKT_SAFARI
+    if(Equal(action,@"sgoFixture")){
+        [self.fileIO addOperationWithBlock:^{
+            BOOL ok=[TaktSafariProbe push:[d[@"corrected"] boolValue]];
+            Main(^{ReplyBool(reply,ok,@"Simulator Safari mailbox unavailable.");});
+        }];
+        return;
+    }
+#endif
     if(Equal(action,@"inspectOpening")){
         BOOL cleared=self.opening==nil;
         for(UIView *v in self.view.subviews)if([v isKindOfClass:TaktOpening.class])cleared=NO;
@@ -596,6 +615,33 @@ static NSString *RecognizeText(NSData *bytes){
         reply(text?:@"",nil);return;
     }
 #endif
+#if TAKT_SAFARI
+    if(Equal(action,@"sgoOpen")){
+        if(self.inBackground){reply(nil,@"Сначала разблокируй дневник.");return;}
+        // Stay in the user's browser. No authentication data enters the app.
+        NSURL *site=[NSURL URLWithString:@"https://sgo.volganet.ru/"];
+        [UIApplication.sharedApplication openURL:site options:@{} completionHandler:^(BOOL success){
+            ReplyBool(reply,success,@"Открой sgo.volganet.ru в Safari.");
+        }];
+        return;
+    }
+    if(Equal(action,@"safariBox")){
+        NSString *command=d[@"command"],*argument=d[@"argument"];
+        if(!IsString(command)||!IsString(argument)||argument.length>90||
+           ![@[@"enable",@"disable",@"read",@"ack"] containsObject:command]){
+            reply(nil,@"Не удалось выполнить действие.");return;
+        }
+        [self.fileIO addOperationWithBlock:^{
+            NSString *result=[TaktSafariBridge process:command with:argument];
+            Main(^{
+                if(!self.unlocked||self.inBackground){reply(nil,@"Разблокируй дневник.");return;}
+                if(!result){reply(nil,@"Проверь общую группу приложения и расширения Safari.");return;}
+                reply(result,nil);
+            });
+        }];
+        return;
+    }
+#endif
     if(Equal(action,@"load")){
         [self.fileIO addOperationWithBlock:^{
             NSURL *url=DiaryURL();NSString *text=@"";
@@ -625,6 +671,12 @@ static NSString *RecognizeText(NSData *bytes){
         [self.fileIO addOperationWithBlock:^{
             NSFileManager *fm=NSFileManager.defaultManager;
             NSURL *url=DiaryURL(),*projection=GroupURL();
+#if TAKT_SAFARI
+            if(projection&&![TaktSafariBridge process:@"disable" with:@""]){
+                Main(^{reply(nil,@"Не удалось очистить очередь Safari. Проверь доступ к общей группе.");});
+                return;
+            }
+#endif
             BOOL removed=!projection||![fm fileExistsAtPath:projection.path]||[fm removeItemAtURL:projection error:NULL];
             BOOL ok=removed&&url&&(![fm fileExistsAtPath:url.path]||[fm removeItemAtURL:url error:NULL]);
             Main(^{

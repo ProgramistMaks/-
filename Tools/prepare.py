@@ -9,6 +9,7 @@ else:
 
 MAIN=BASE+"Info.plist"
 EXT=BASE+"PlugIns/Now.appex/Info.plist"
+SAFARI=BASE+"PlugIns/Safari.appex/Info.plist"
 IDENTIFIER=re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+")
 
 def identifiers(bundle, group, widget):
@@ -20,18 +21,19 @@ def identifiers(bundle, group, widget):
         require(group is None,"Only the WidgetKit build takes an App Group.")
 
 def rewrite(name, raw, bundle, group):
-    if name not in {MAIN,EXT}:return raw
+    if name not in {MAIN,EXT,SAFARI}:return raw
     info=plistlib.loads(raw)
-    info["CFBundleIdentifier"]=bundle+(".now" if name==EXT else "")
+    info["CFBundleIdentifier"]=bundle+(".now" if name==EXT else ".safari" if name==SAFARI else "")
     if name==MAIN:info["CFBundleURLTypes"][0]["CFBundleURLName"]=bundle+".navigation"
     if group:info["TaktAppGroup"]=group
     return plistlib.dumps(info,fmt=plistlib.FMT_BINARY)
 
 def prepare(archive, output, bundle, group=None):
-    """Keep the original and the two executables untouched. Never re-sign a signed app."""
+    """Keep the original and the executables untouched. Never re-sign a signed app."""
     require(output.suffix.lower()==".ipa" and not output.exists(), "Specify a new .ipa output file.")
     with zipfile.ZipFile(archive) as source:
         widget=EXT in source.namelist()
+        safari=SAFARI in source.namelist()
         identifiers(bundle,group,widget)
         validate(archive,widget,True)
         stream=io.BytesIO()
@@ -42,7 +44,7 @@ def prepare(archive, output, bundle, group=None):
     with zipfile.ZipFile(stream) as result, zipfile.ZipFile(archive) as original:
         require(result.testzip() is None,"Invalid output archive.")
         for leaf in original.namelist():
-            if leaf not in {MAIN,EXT}:
+            if leaf not in {MAIN,EXT,SAFARI}:
                 require(original.read(leaf)==result.read(leaf),"Unexpected change to "+leaf)
     output.parent.mkdir(exist_ok=True,parents=True)
     with output.open("xb") as file:
@@ -54,6 +56,7 @@ def prepare(archive, output, bundle, group=None):
     print("Ready for your local signature:", output)
     print("App ID:",bundle)
     if widget:print("Widget ID:",bundle+".now","· App Group:",group)
+    if safari:print("Safari ID:",bundle+".safari")
 
 if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)

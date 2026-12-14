@@ -6,13 +6,15 @@ from collections import defaultdict
 root=Path(__file__).resolve().parents[1]
 os.chdir(root)
 build=root/"build"
-unknown = set(sys.argv[1:]) - {"--simulator","--widget","--require-duo","--smoke"}
+unknown = set(sys.argv[1:]) - {"--simulator","--widget","--safari","--require-duo","--smoke"}
 if unknown:raise SystemExit("Unknown build options: "+", ".join(sorted(unknown)))
 sim="--simulator" in sys.argv
 smoke="--smoke" in sys.argv
 if smoke and not sim:raise SystemExit("UI automation is restricted to the iOS Simulator.")
 portable=sys.platform!="darwin"
 widget="--widget" in sys.argv
+safari="--safari" in sys.argv
+if safari and not widget:raise SystemExit("Use --widget --safari for the shared App Group build.")
 if portable and (widget or "--require-duo" in sys.argv):
     raise SystemExit("WidgetKit and full Duo checks require the Apple SDK on macOS.")
 if sim and portable: raise SystemExit("iOS Simulator requires Xcode.")
@@ -33,6 +35,8 @@ config=plistlib.loads((app/"Info.plist").read_bytes())
 config["UILaunchScreen"]={"UIImageName":"AppIcon60x60","UIImageRespectsSafeAreaInsets":True}
 config["CADisableMinimumFrameDurationOnPhone"]=True
 config["CFBundleURLTypes"]=[dict(CFBundleURLName=bundle+".navigation",CFBundleURLSchemes=["takt-school"])]
+if safari:
+    config.update(CFBundleShortVersionString="1.2",CFBundleVersion="12")
 if widget:
     config["TaktAppGroup"]=group
     config["NSSupportsLiveActivities"]=True
@@ -49,6 +53,9 @@ for name in sorted(assets):
     f=source/name
     if not f.is_file() or f.is_symlink():raise SystemExit("Expected a bundled resource: "+name)
     shutil.copyfile(f,app/"Web"/name)
+if safari:
+    from safari import client,extension
+    client(app/"Web")
 if smoke:
     page=app/"Web"/"index.html"
     page.write_text(page.read_text().replace("</head>",'  <script defer src="simulator.js"></script>\n</head>'))
@@ -57,6 +64,7 @@ entry=app/"Takt"
 frameworks=["Foundation","UIKit","CoreFoundation","CoreGraphics","WebKit","PhotosUI","Vision","SafariServices","LocalAuthentication","UserNotifications"]
 flags=["-fobjc-arc","-fblocks","-Os","-Wall","-Wextra","-Wno-unused-parameter","-Wno-deprecated-declarations"]
 if smoke:flags.append("-DTAKT_SMOKE=1")
+if safari:flags.append("-DTAKT_SAFARI=1")
 if portable:
     # Build-only ABI descriptions. All linked code is supplied by the device at runtime.
     obj=build/"main.o"
@@ -113,22 +121,41 @@ else:
             CFBundleSupportedPlatforms=["iPhoneSimulator" if sim else "iPhoneOS"],MinimumOSVersion=version,
             UIDeviceFamily=[1],NSExtension={"NSExtensionPointIdentifier":"com.apple.widgetkit-extension"},
             TaktAppGroup=group,DTPlatformName=sdk,DTPlatformVersion=sdkver,DTSDKName=sdk+sdkver)
+        ext_info.update(CFBundleShortVersionString=config["CFBundleShortVersionString"],CFBundleVersion=config["CFBundleVersion"])
         plist(ext/"Info.plist",ext_info)
         plist(ext/"PrivacyInfo.xcprivacy",dict(NSPrivacyTracking=False,NSPrivacyTrackingDomains=[],NSPrivacyCollectedDataTypes=[],NSPrivacyAccessedAPITypes=[]))
         (build/"Takt.entitlements").write_bytes(plistlib.dumps({"com.apple.security.application-groups":[group]}))
         run(*swift,"-application-extension","-module-name","TaktNow","Shared/Plan.swift",
             "Shared/Bell.swift","Widget/SchoolWidget.swift","Widget/BellWidget.swift","-o",ext/"Now")
+        extra=[]
+        if safari:
+            connect=app/"PlugIns"/"Safari.appex"
+            connect.mkdir(parents=True)
+            extension(connect)
+            safari_info=dict(ext_info,CFBundleName="Safari",CFBundleDisplayName="Такт · СГО",
+                CFBundleExecutable="Safari",CFBundleIdentifier=bundle+".safari",
+                NSExtension={"NSExtensionPointIdentifier":"com.apple.Safari.web-extension",
+                             "NSExtensionPrincipalClass":"SafariWebExtensionHandler"})
+            plist(connect/"Info.plist",safari_info)
+            shutil.copyfile(ext/"PrivacyInfo.xcprivacy",connect/"PrivacyInfo.xcprivacy")
+            run("xcrun","--sdk",sdk,"swiftc","-parse-as-library","-swift-version","5","-O",
+                "-target",triple,"-sdk",sdkpath,"-framework","Foundation","-framework","SafariServices",
+                "-application-extension","-module-name","TaktSafari","-Xlinker","-e","-Xlinker","_NSExtensionMain",
+                "Shared/SafariInbox.swift","Safari/SafariWebExtensionHandler.swift","-o",connect/"Safari")
+            extra.extend(["Shared/SafariInbox.swift","App/SafariBridge.swift"])
+            if smoke:extra.append("Tests/SafariProbe.swift")
         obj=build/"Container.o"
         run(*clang,"-DTAKT_WIDGET=1","-c","App/main.m","-o",obj)
         inspection=["-D","TAKT_SNAPSHOT","Shared/Plan.swift","Widget/SchoolWidget.swift","Tests/NativeCapture.swift"] if smoke else []
-        run(*swift,"-module-name","Takt","Shared/Bell.swift","App/WidgetLink.swift",*inspection,obj,*link,"-o",entry)
+        run(*swift,"-module-name","Takt","Shared/Bell.swift","App/WidgetLink.swift",*extra,*inspection,obj,*link,"-o",entry)
 
 
-for f in app.rglob("*"):f.chmod(0o755 if f.is_dir() or f==entry or f.name=="Now" else 0o644)
+for f in app.rglob("*"):f.chmod(0o755 if f.is_dir() or f==entry or f.name in ("Now","Safari") else 0o644)
 if sim:
+    if safari:run("codesign","--force","--sign","-","--entitlements",build/"Takt.entitlements",connect)
     if widget:run("codesign","--force","--sign","-","--entitlements",build/"Takt.entitlements",ext)
     run("codesign","--force","--sign","-",*(["--entitlements",build/"Takt.entitlements"] if widget else []),app); print(app);sys.exit()
-ipa=build/("Takt-Widget-unsigned.ipa" if widget else "Takt-unsigned.ipa")
+ipa=build/("Takt-Safari-unsigned.ipa" if safari else "Takt-Widget-unsigned.ipa" if widget else "Takt-unsigned.ipa")
 with zipfile.ZipFile(ipa,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
     for f in sorted(app.rglob("*")):
         if f.is_file():z.write(f,f.relative_to(build))
