@@ -52,7 +52,7 @@ with sync_playwright() as pw:
         assert verify_balls()
         pre=count("paints"); delay(195); assert count("paints")==pre
         p.clock.set_fixed_time("2026-12-10T07:34:00Z")
-        p.wait_for_function("document.querySelector('.dots-clock').getAttribute('aria-label')==='10:34'")
+        p.wait_for_selector(".dots-clock[aria-label='10:34']")
         delay(560);assert count("paints")>pre+2
         report("dot clock paints changed digits and then rests")
         drag(".bubble.b0",157,17)

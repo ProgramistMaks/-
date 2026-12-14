@@ -605,14 +605,53 @@ function portalView(){
   const inline=!!native&&!localLock;
   const section=tab==="tasks"?"tasks":tab==="grades"?"grades":"lessons";
   return ["Моя школа",`<div class="stack">
-    <div class="portal-card box"><span class="mini-plate">${I("portal",25)}</span><b>gosuslugi.ru</b>
-      ${lead("Откроется официальное расписание «Госуслуги Моя школа». При первом входе выбери регион школы.")}
-      ${lead("Вход проходит в "+(inline?"окне Safari.":"браузере или приложении Госуслуг.")+" Такт не видит пароль и коды.","tiny")}</div>
+    <div class="portal-card box">
+      <div class="school-badge">${I("portal",19)} gosuslugi.ru</div>
+      <b>Волгоградская область</b>
+      ${lead("В «Госуслугах Моя школа» выбери регион школы. Откроется дневник с данными из региональной системы.")}
+      ${lead("Вход проходит в "+(inline?"окне Safari.":"браузере или приложении Госуслуг.")+" Такт не получает пароль или коды.","tiny")}</div>
     ${btn("openPortal","Войти через Госуслуги","exit")}
     ${inline?btn("openPortal:external","Открыть отдельно","forward","quiet"):""}
-    ${small("Записи в Такте")}
-    ${lead("Вход действует на портале. Уроки, оценки и ДЗ автоматически сюда не загружаются. Для переноса выбери файл, текст или снимок экрана.")}
-    ${started?btn("import:"+section,"Перенести данные","download","secondary"):btn("setup","Настроить дневник","forward","secondary")}</div>`];
+    ${small("Из «Моей школы» или СГО")}
+    ${lead("Вход действует на портале. Автоматической синхронизации с «Тактом» нет. Записи можно перенести и проверить перед сохранением.")}
+    ${started?`<div class="box group">${rail("school","scan","Перенести день","Уроки, задания и оценки вместе") }${rail("import:"+section,"download","По разделам","Уроки, ДЗ, оценки или iCalendar")}</div>`:btn("setup","Настроить дневник","forward","secondary")}</div>`];
+}
+function schoolView(p){
+  const example="Пн, 14 декабря\n08:30–09:15 Алгебра каб. 201\nДЗ: № 58, 60\nОценка: 5×2";
+  return ["Перенести день",`<form id="schoolForm" class="stack">
+    <div class="school-source">
+      <div class="school-badge">${I("privacy",16)} Только на этом устройстве</div>
+      ${lead("Выбери расписание из «Моей школы» или «Сетевого города». Подойдёт и текст, скопированный из таблицы.")}
+    </div>
+    <div class="box group">${native?rail("schoolScan","scan","Снимки дневника","До 7 снимков с датами и предметами"):""}
+      ${rail("schoolFile","folder","Открыть таблицу","CSV, TSV или текстовый файл")}</div>
+    ${field("Для строк без даты",input("day",p.draft?.day||date,"","date","required"))}
+    ${field("Текст из дневника",`<textarea name="text" rows="5" spellcheck="false" maxlength="200000" required placeholder="${E(example)}">${E(p.draft?.text||"")}</textarea>`)}
+    ${lead("Уроки добавятся на указанную дату без повторов. Если срок ДЗ отличается от даты урока, добавь отдельную строку «Задано на 15.12».","tiny")}
+    <details class="box instructions school-how"><summary>Как оформить таблицу</summary>
+      <p>В первой строке укажи названия столбцов, например «Дата», «Время», «Предмет», «Кабинет», «Домашнее задание», «Оценка». Можно оставить только нужные столбцы. Для нескольких отметок подойдёт запись «5 4×2».</p>
+      <p>Не добавляй снимки страниц входа, имена других учеников и личные данные.</p>
+    </details>
+    ${submit("Проверить записи")}</form>`];
+}
+function appendSchoolText(form,raw){
+  if(!raw||!form?.isConnected||form!==$("#schoolForm"))return;
+  const area=form.elements.text;
+  const content=[area.value.trim(),raw.trim()].filter(Boolean).join("\n");
+  check(content.length<=area.maxLength,"Слишком много текста. Выбери меньше дней.");
+  area.value=content;
+  form.querySelector(".school-source").innerHTML=`<div class="school-badge">${I("checkCircle",16)} Текст добавлен</div>${lead("Проверь даты и нажми «Проверить записи».") }`;
+  area.scrollIntoView({block:"center"});
+}
+function schoolSummary(){
+  const title={lessons:"Уроки",tasks:"ДЗ",grades:"Оценки"};
+  if(preview.kind!=="day")return "";
+  return `<div class="school-counts">${Object.keys(title).map(kind=>{
+    const all=preview.rows.reduce((n,r)=>n+Number(r.schoolKind===kind),0);
+    if(!all)return "";
+    const count=preview.rows.reduce((n,r,i)=>n+Number(r.schoolKind===kind&&!preview.excluded.has(i)),0);
+    return B("chooseSchool:"+kind,`<span>${I(kind,17)} ${title[kind]}</span><b>${count} <small>из ${all}</small></b>`,count?"on":"","",`aria-pressed="${count===all}"`);
+  }).join("")}</div>`;
 }
 function alertsView(){
   const s=state.settings;
@@ -749,6 +788,7 @@ function importView(p){
   return ["Перенос данных",`<div class="stack">
     ${seg("importKind",{lessons:"Уроки",tasks:"ДЗ",grades:"Оценки"},k)}
     <div class="box group">
+      ${rail("school","book","Перенести день","Уроки, задания и оценки вместе")}
       ${native?rail("ocr","scan","Распознать скриншот","Только на iPhone. Проверь текст перед сохранением."):""}
       ${k==="lessons"?rail("calendarFile","lessons","Календарь iCalendar (.ics)"):""}</div>
     <form id="importForm" class="stack">
@@ -770,15 +810,17 @@ function reviewControls(){
       ${B("reviewPage:1",I("chevron",19),"round","Следующие записи",last<count?"":"disabled")}</div>`:""}
     <div class="row select-row">${B("selectAll","Выбрать все","text-link")}${B("selectNone","Снять выбор","text-link")}</div>
     <div id="review-records" class="box group">${rows.slice(first,last).map((r,index)=>{
-      const detail=preview.kind==="lessons"?[r.from+"–"+r.to,r.room&&"каб. "+r.room,T.repeats[r.repeat]].filter(Boolean).join(" · "):preview.kind==="tasks"?r.text:r.value+" · вес "+r.weight;
+      const type=r.schoolKind||preview.kind;
+      const detail=type==="lessons"?[r.from+"–"+r.to,r.room&&"каб. "+r.room,T.repeats[r.repeat]].filter(Boolean).join(" · "):type==="tasks"?r.text:r.value+" · вес "+r.weight;
       const i=first+index;
-      return `<label class="rail checkbox"><input type="checkbox" name="take" value="${i}" ${excluded.has(i)?"":"checked"}><span class="grow"><b>${E(r.subject)} · ${weekdays[weekday(r.day)]}, ${monthDay(r.day,true)}</b><small>${E(detail)}</small></span></label>`;
+      return `<label class="rail checkbox"><input type="checkbox" name="take" value="${i}" ${excluded.has(i)?"":"checked"}><span class="grow"><b>${E(r.subject)} · ${weekdays[weekday(r.day)]}, ${monthDay(r.day,true)}</b><small>${r.schoolKind?(types[type]+" · "):""}${E(detail)}</small></span></label>`;
     }).join("")}</div></div>`;
 }
 function reviewTally(){
   const count=preview.rows.length-preview.excluded.size;
   const button=$("#reviewForm [type=submit]");
   button.disabled=count===0;
+  if($("#school-counts"))$("#school-counts").innerHTML=schoolSummary();
   button.textContent=count?"Сохранить · "+count+" из "+preview.rows.length:"Выбери записи";
 }
 function reviewView(){
@@ -786,9 +828,10 @@ function reviewView(){
   preview.page??=0;
   preview.excluded??=new Set();
   return ["Проверь записи",`<div class="stack">${lead("Распознано "+rows.length+(duplicates?" · уже в дневнике "+duplicates:"")+(issues.length?" · требуют внимания "+issues.length:"")+".")}
-    ${issues.length?`<details class="box errors" open><summary>Предупреждения · ${issues.length}</summary>${issues.slice(0,20).map(it=>`<p>${E(it.line.slice(0,180))}<br>${E(it.message)}</p>`).join("")}${issues.length>20?lead("Показаны первые 20 предупреждений. Проверь исходный текст.","tiny"):""}</details>`:""}
+    ${preview.kind==="day"&&rows.length?`<div id="school-counts">${schoolSummary()}</div>`:""}
+    ${issues.length?`<details class="box errors instructions" ${rows.length&&preview.kind==="day"?"":"open"}><summary>Предупреждения · ${issues.length}</summary>${issues.slice(0,20).map(it=>`<p>${E(it.line.slice(0,180))}<br>${E(it.message)}</p>`).join("")}${issues.length>20?lead("Показаны первые 20 предупреждений. Проверь исходный текст.","tiny"):""}</details>`:""}
     ${rows.length?`<form id="reviewForm" class="stack"><div id="review-controls">${reviewControls()}</div>
-      <div class="review-save">${submit("Сохранить · "+(rows.length-preview.excluded.size)+" из "+rows.length)}</div></form>`:""}${btn("back","Вернуться","back","quiet")}</div>`];
+      <div class="review-save">${submit("Сохранить · "+(rows.length-preview.excluded.size)+" из "+rows.length)}</div></form>`:""}${btn("back",preview.kind==="day"?"Исправить текст":"Вернуться","back","quiet")}</div>`];
 }
 function modalView(key,p) {
   switch(key){
@@ -797,6 +840,7 @@ function modalView(key,p) {
     case "layout":return layoutView();
     case "style":return styleView();
     case "portal":return portalView();
+    case "school":return schoolView(p);
     case "ask":return askView();
     case "alerts":return alertsView();
     case "activity":return activityView();
@@ -808,7 +852,7 @@ function modalView(key,p) {
     case "dayMenu":return dayView();
     case "add":return ["Добавить",`<div class="stack"><div class="box group">${["tasks","lessons","grades"].map(k=>rail("new:"+k,k,types[k])).join("")}</div>
     <div class="box group">${rail("import:"+((tab==="home")?"lessons":tab),"download","Перенести данные")}${rail("portal","portal","Открыть «Мою школу»")}</div></div>`];
-    case "addSchedule":return ["Добавить уроки",`<div class="box group">${rail("new:lessons","plus","Один урок","Разово, каждую неделю или через неделю")}${rail("import:lessons","download","Перенести расписание","Файл .ics, текст или снимок экрана")}${rail("portal","portal","Открыть «Мою школу»")}</div>`];
+    case "addSchedule":return ["Добавить уроки",`<div class="box group">${rail("school","scan","Перенести день","«Моя школа» и «Сетевой город»")}${rail("new:lessons","plus","Один урок","Разово, каждую неделю или через неделю")}${rail("import:lessons","download","Перенести расписание","Файл .ics, текст или снимок экрана")}${rail("portal","portal","Открыть «Мою школу»")}</div>`];
     case "pick":case "copyDay":return [key==="pick"?"К дате":"Скопировать уроки",`<form class="stack" id="dateForm">${field("Дата",input("day",key==="pick"?date:shift(date,1),"","date",'min="1900-01-01" max="2199-12-31" required'))}${key==="copyDay"?lead("На выбранную дату добавятся разовые уроки. Совпадающие по времени занятия будут пропущены."):""}${submit(key==="pick"?"Перейти":"Скопировать")}</form>`];
     case "period":return ["Период",`<div class="box group">${Object.entries(periodNames).map(([v,n])=>rail("periodChoice:"+v,"lessons",n,"",gradePeriod===v?I("check",20,"accent"):"")).join("")}</div>`];
     case "privacy":return ["Конфиденциальность",`<div class="stack">${lead("Записи и фото хранятся на iPhone. Помощник и распознавание текста работают локально. Аналитики и рекламы нет. Системное резервное копирование зависит от настроек iCloud.")}
@@ -856,13 +900,13 @@ function ask(text){
   queryHistory.push({q:text.trim(),a:T.answer(state,text)});
   queryHistory=queryHistory.slice(-8);showSheet();
 }
-function pickFile(accept,handle){
+function pickFile(accept,handle,table=false){
   const picker=document.createElement("input");picker.type="file";picker.accept=accept;picker.hidden=true;
   picker.onchange=async()=>{
     try {
       const file=picker.files?.[0];if(!file)return;
       check(file.size<=8*1024*1024,"Файл больше 8 МБ.");
-      const text=(await file.text()).replace(/^\uFEFF/,"");
+      const text=table?T.decodeSchool(new Uint8Array(await file.arrayBuffer())):(await file.text()).replace(/^\uFEFF/,"");
       await handle(text);
     }catch(error){warn(error);}
     finally{picker.remove();}
@@ -953,6 +997,29 @@ async function route(action,element){
     case "move":{
       const layout=[...state.settings.layout],i=layout.indexOf(a),j=i+Number(b);
       if(j>=0&&j<layout.length){[layout[i],layout[j]]=[layout[j],layout[i]];await setOptions({layout});}return;
+    }
+    case "school":{
+      if($("#importForm"))importBuffer=Object.fromEntries(new FormData($("#importForm")));
+      show("school",{draft:currentSheet()?.key==="import"?{...importBuffer}:null});return;
+    }
+    case "schoolFile":{
+      const form=$("#schoolForm");
+      pickFile(".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain",text=>appendSchoolText(form,text),true);return;
+    }
+    case "schoolScan":{
+      const form=$("#schoolForm");
+      const button=form.querySelector("[data-action=schoolScan]");
+      button.classList.add("scanning");button.setAttribute("aria-busy","true");
+      try {appendSchoolText(form,await call("scan",{batch:true}));}
+      finally {button.classList.remove("scanning");button.removeAttribute("aria-busy");}
+      return;
+    }
+    case "chooseSchool":{
+      const group=preview.rows.map((r,i)=>r.schoolKind===a?i:-1).filter(i=>i>=0);
+      const all=group.every(i=>!preview.excluded.has(i));
+      group.forEach(i=>{if(all)preview.excluded.add(i);else preview.excluded.delete(i);});
+      $$("input[name=take]").forEach(el=>{el.checked=!preview.excluded.has(+el.value);});
+      reviewTally();return;
     }
     case "openPortal":await call("portal",{external:a==="external"});return;
     case "sample":ask(T.askExamples[+a]);return;
@@ -1069,6 +1136,11 @@ async function handleForm(form){
       check(status,"Разреши уведомления для «Такта» в настройках iPhone.");
       await setOptions({notify:true,remindAt:f.remindAt,alertLead:+f.alertLead});back();toast("Напоминания включены");return;
     }
+    case "schoolForm":{
+      p.draft=f;preview=T.reviewSchool(state,f.text,f.day,dayKey());
+      check(preview.rows.length||preview.issues.length||preview.duplicates,"Не вижу записей. Укажи предмет и время или задание.");
+      show("review");return;
+    }
     case "importForm":{
       importBuffer=f;preview=T.preview(state,T.parseText(f.text,p.kind,f.day,f.repeat,dayKey()));
       check(preview.rows.length||preview.issues.length||preview.duplicates,"Не вижу записей. Проверь текст.");show("review");return;
@@ -1076,6 +1148,12 @@ async function handleForm(form){
     case "reviewForm":{
       const {kind,rows}=preview;
       const selected=rows.filter((_,i)=>!preview.excluded.has(i));check(selected.length,"Выбери хотя бы одну запись.");
+      if(kind==="day"){
+        const lesson=selected.find(r=>r.schoolKind==="lessons");
+        await saveData(T.insertSchool(state,selected),"Добавлено записей · "+selected.length);
+        taskFilter="active";query="";looking=false;gradePeriod="all";
+        navigate(lesson?"lessons":selected[0].schoolKind,lesson?.day||null);return;
+      }
       await saveData({...state,[kind]:[...state[kind],...selected]},"Добавлено записей · "+selected.length);
       if(kind==="tasks"){taskFilter="active";query="";looking=false;}
       if(kind==="grades")gradePeriod="all";

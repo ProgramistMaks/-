@@ -111,7 +111,7 @@ function parseText(text,kind,base,repeat="week",today=base){
         let m=line.match(/^(.{1,72}?)(?:\s*[:;|]\s*|\s+[-—–]\s+|\t+)(.+)$/);
         if(!m&&/^[\p{L}][\p{L}\d.,() \-]{0,71}:?$/u.test(line)&&next&&!parseDay(next,base)){
           const marked=assignmentLabel.test(next);
-          if(marked||/^(?:№|`|упр\.|стр\.|прочитать |выучить |решить |подготовить |повторить |написать )/iu.test(next)||line.endsWith(":")){
+          if(marked||/^(?:№|§|упр\.|стр\.|прочитать |выучить |решить |подготовить |повторить |написать )/iu.test(next)||line.endsWith(":")){
             let text=next.replace(assignmentLabel,"");
             i++;
             if(marked&&!text&&after&&!parseDay(after,base))text=lines[++i];

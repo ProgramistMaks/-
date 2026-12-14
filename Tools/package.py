@@ -119,7 +119,8 @@ else:
             "Shared/Bell.swift","Widget/SchoolWidget.swift","Widget/BellWidget.swift","-o",ext/"Now")
         obj=build/"Container.o"
         run(*clang,"-DTAKT_WIDGET=1","-c","App/main.m","-o",obj)
-        run(*swift,"-module-name","Takt","Shared/Bell.swift","App/WidgetLink.swift",obj,*link,"-o",entry)
+        inspection=["-D","TAKT_SNAPSHOT","Shared/Plan.swift","Widget/SchoolWidget.swift","Tests/NativeCapture.swift"] if smoke else []
+        run(*swift,"-module-name","Takt","Shared/Bell.swift","App/WidgetLink.swift",*inspection,obj,*link,"-o",entry)
 
 
 for f in app.rglob("*"):f.chmod(0o755 if f.is_dir() or f==entry or f.name=="Now" else 0o644)

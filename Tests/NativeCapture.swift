@@ -1,0 +1,77 @@
+// Compiled only into the isolated, synthetic, iOS Simulator test host.
+#if TAKT_SNAPSHOT && targetEnvironment(simulator)
+import Foundation
+import UIKit
+import SwiftUI
+import WidgetKit
+
+@objc(TaktInspection) @MainActor
+final class TaktInspection: NSObject {
+    private static let calendar = SchoolPlan.schoolCalendar
+
+    private static func sample(_ today: Date, tasks: Bool) -> SchoolPlan {
+        let start = calendar.startOfDay(for: today)
+        let names = ["Химия", "История", "Английский язык", "Физическая культура", "Русский язык", "Литература", "Алгебра"]
+        var days: [SchoolPlan.Day] = []
+        let lengths = [7, 6, 0, 0, 7, 5, 6]
+        func clock(_ n: Int) -> String { String(format: "%02d:%02d",n/60,n%60) }
+        for i in lengths.indices {
+            let day = calendar.date(byAdding: .day, value: i, to: start) ?? start
+            let lessons: [SchoolPlan.Lesson] = (0..<lengths[i]).map { k in
+                let t = 510 + 55 * k
+                return SchoolPlan.Lesson(subject: names[k], from: clock(t), to: clock(t+45), room: String(206+k))
+            }
+            days.append(.init(date: SchoolPlan.key(day), lessons: lessons))
+        }
+        let work: [SchoolPlan.Assignment] = [
+            .init(day: days[0].date, subject: "Алгебра", star: true),
+            .init(day: days[1].date, subject: "Литература", star: false),
+            .init(day: days[4].date, subject: "История", star: false)
+        ]
+        return SchoolPlan(accent: "#c9b9ff", days: days, tasks: tasks ? work : nil)
+    }
+
+    @objc static func collect() -> [String:Any] {
+        let now = Date()
+        let stored = Provider().read()
+        let correct = stored?.days.first?.lessons.first?.subject == "Геометрия"
+            && stored?.days.count == 35 && stored?.tasks == nil
+        var pictures = 0
+        do {
+            let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: true)
+            let cases: [(WidgetFamily, String, CGFloat, CGFloat, String, Bool)] = [
+                (.systemSmall, "small", 158, 158, "10:33", false),
+                (.systemMedium, "medium", 338, 158, "10:33", false),
+                (.systemLarge, "large", 338, 354, "10:33", false),
+                (.systemLarge, "homework", 338, 354, "11:07", true),
+                (.systemMedium, "finished", 338, 158, "16:55", false),
+                (.accessoryRectangular, "lock", 160, 68, "10:33", false),
+                (.accessoryInline, "inline", 215, 30, "10:33", false),
+                (.accessoryCircular, "circular", 72, 72, "10:33", false)
+            ]
+            for (family, key, width, height, time, tasks) in cases {
+                let date = SchoolPlan.clock(time, on: now, calendar: calendar) ?? now
+                let view = DiaryView(family: family, entry: Entry(date, plan: sample(date, tasks: tasks)))
+                let lock = height < 90
+                let surface = view.content
+                    .padding(lock ? 2 : 14)
+                    .frame(width: width, height: height)
+                    .background { view.backdrop }
+                    .clipShape(RoundedRectangle(cornerRadius: lock ? 0 : 24, style: .continuous))
+                    .environment(\.colorScheme, .dark).environment(\.locale, Locale(identifier: "ru_RU"))
+                let renderer = ImageRenderer(content: surface)
+                renderer.scale = 2
+                guard let image = renderer.uiImage, let data = image.pngData(), data.count > 150 else {
+                    return ["projection":correct,"renders":pictures,"error":"Missing image "+key]
+                }
+                try data.write(to:folder.appendingPathComponent("Takt-Snapshot-"+key+".png"), options:.atomic)
+                pictures += 1
+            }
+        } catch {
+            return ["projection":correct,"renders":pictures,"error":error.localizedDescription]
+        }
+        return ["projection":correct,"renders":pictures]
+    }
+}
+#endif

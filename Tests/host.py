@@ -26,6 +26,7 @@ native_test="""
     case "export": case "allowNotifications": case "haptic": case "portal":
     case "schedule":break;
     case "syncWidget":projection=msg.payload;break;
+    case "nativeChecks":return {projection:!!projection, renders:8, simulated:true};
     case "inspectProjection":return projection;
     case "report":window.result=JSON.parse(payload);break;
     default:throw new Error("Unknown bridge action "+action);

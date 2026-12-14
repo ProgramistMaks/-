@@ -24,6 +24,7 @@
     await expect(()=>$('[data-action="setup"]')||$(".page"));
     const boot=await send("load");
     const restarting=!!boot.payload;
+    let widgetInspection=null;
     if(!restarting){
       await action("setup");
       const editor=await expect(()=>$("#setupForm"));
@@ -55,11 +56,23 @@
       }
       $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
     }
+    if(boot.widget&&!restarting){
+      widgetInspection=await send("nativeChecks");
+      require(widgetInspection?.projection,"Provider did not read the App Group file");
+      require(widgetInspection.renders===8,"Native widget renders incomplete: "+(widgetInspection.error||widgetInspection.renders));
+    }
     const db=JSON.parse((await send("load")).payload);
     require(db.profile.name==="Такт"&&db.tasks.length===1&&db.lessons.length===1,"Read or write failure");
     await action("tab:tasks");await expect(()=>$(".task-body"));
     require($(".task-body").textContent.includes("Задачи 7"),"Task missing");
     await action("tab:grades");await expect(()=>$(".page.grades"));
+    await action("settings");await action("import:lessons");await action("school");
+    const page=await expect(()=>$("#schoolForm"));
+    page.elements.text.value="08:30–09:15 Физика каб. 103\nДЗ: № 77\nОценка: 5×2";
+    page.requestSubmit();await expect(()=>$("#reviewForm"));
+    require(document.querySelectorAll("#review-records input").length===3,"Incomplete day review");
+    $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
+    require(JSON.parse((await send("load")).payload).grades.length===0,"Unconfirmed import was saved");
     await action("tab:home");await expect(()=>$(".dots-clock"));await pause(1200);
     require($(".dots-clock").width>1&&$(".bubble"),"Empty clock or homework field");
     require([...document.querySelectorAll(".page,.pane,#nav")].every(e=>e.scrollWidth<=e.clientWidth+3),"Layout overflow");
@@ -67,7 +80,7 @@
     require(root.dataset.geometry==="native"&&root.style.getPropertyValue("--nt")!=="","No scene geometry");
     require(!runErrors.length,runErrors.join(" | "));
     await report({ok:true,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
-      axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio});
+      axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio,widgetInspection});
   }catch(error){
     await report({ok:false,error:String(error),events:runErrors});
   }

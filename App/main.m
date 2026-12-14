@@ -74,6 +74,11 @@ static void SendReminders(NSArray *items){
 }
 #if TAKT_WIDGET
 extern void TaktReloadWidget(void);
+#if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
+@interface TaktInspection:NSObject
++ (NSDictionary *)collect;
+@end
+#endif
 @interface TaktBellBridge:NSObject
 + (void)run:(NSString *)command with:(NSString *)text response:(void (^)(NSString *,NSString *))reply;
 @end
@@ -313,41 +318,70 @@ extern void TaktReloadWidget(void);
     vc.popoverPresentationController.sourceRect=self.view.bounds;
     [self presentViewController:vc animated:YES completion:^{reply(@YES,nil);}];
 }
-- (void)scan:(Reply)reply{
-    if(self.scanReply){reply(nil,@"Уже открыт выбор изображения.");return;}
+- (void)scan:(BOOL)batch reply:(Reply)reply{
+    if(self.scanReply||self.presentedViewController){reply(nil,@"Закрой открытое окно перед выбором снимков.");return;}
     self.scanReply=reply;
     PHPickerConfiguration *config=[PHPickerConfiguration new];
-    config.selectionLimit=1;config.filter=PHPickerFilter.imagesFilter;
+    config.selectionLimit=batch?7:1;
+    if(batch)config.selection=PHPickerConfigurationSelectionOrdered;
+    config.filter=PHPickerFilter.imagesFilter;
     PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:config];picker.delegate=self;
     [self presentViewController:picker animated:YES completion:nil];
 }
-- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results{
-    Reply reply=self.scanReply;self.scanReply=nil;
-    [picker dismissViewControllerAnimated:YES completion:nil];
+static NSString *RecognizeText(NSData *bytes){
+    if(!bytes||bytes.length>24000000)return nil;
+    VNRecognizeTextRequest *request=[VNRecognizeTextRequest new];
+    request.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
+    request.recognitionLanguages=@[@"ru-RU",@"en-US"];
+    request.usesLanguageCorrection=YES;
+#if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
+    request.usesCPUOnly=YES;
+#endif
+    VNImageRequestHandler *handler=[[VNImageRequestHandler alloc] initWithData:bytes options:[NSDictionary dictionary]];
+    if(![handler performRequests:@[request] error:NULL])return nil;
+    NSMutableArray *lines=[NSMutableArray array];
+    NSArray *items=request.results;
+    if(items.count>1500)return nil;
+    for(NSUInteger i=0;i<items.count;i++){
+        VNRecognizedTextObservation *observation=items[i];
+        VNRecognizedText *candidate=[observation topCandidates:1].firstObject;
+        if(candidate.string.length)[lines addObject:candidate.string];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+- (void)readScreens:(NSArray<PHPickerResult *> *)results at:(NSUInteger)i pages:(NSMutableArray *)pages{
+    Reply reply=self.scanReply;
     if(!reply)return;
-    if(!results.count){reply(@"",nil);return;}
-    NSItemProvider *provider=results.firstObject.itemProvider;
+    if(!self.unlocked||self.inBackground){
+        self.scanReply=nil;reply(nil,@"Сначала открой дневник.");return;
+    }
+    if(i>=results.count){
+        self.scanReply=nil;
+        NSString *text=[pages componentsJoinedByString:@"\n\n"];
+        if(text.length>200000)reply(nil,@"Выбери меньше снимков за один раз.");
+        else reply(text,nil);
+        return;
+    }
+    // Read one selected image at a time. Never persist the original screenshot.
+    NSItemProvider *provider=results[i].itemProvider;
     [provider loadDataRepresentationForTypeIdentifier:@"public.image" completionHandler:^(NSData *bytes,NSError *error){
-        if(!bytes||bytes.length>24000000){Main(^{reply(nil,@"Выбери снимок экрана до 24 МБ.");});return;}
-        VNRecognizeTextRequest *request=[VNRecognizeTextRequest new];
-        request.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
-        request.recognitionLanguages=@[@"ru-RU",@"en-US"];
-        request.usesLanguageCorrection=YES;
-        VNImageRequestHandler *handler=[[VNImageRequestHandler alloc] initWithData:bytes options:[NSDictionary dictionary]];
-        BOOL ok=[handler performRequests:@[request] error:NULL];
-        NSMutableArray *lines=[NSMutableArray array];
-        NSArray *items=request.results;
-        for(NSUInteger i=0;i<items.count&&i<1500;i++){
-            VNRecognizedTextObservation *observation=items[i];
-            VNRecognizedText *candidate=[observation topCandidates:1].firstObject;
-            if(candidate.string.length)[lines addObject:candidate.string];
+        @autoreleasepool {
+            NSString *text=RecognizeText(bytes);
+            Main(^{
+                if(!text.length){
+                    self.scanReply=nil;
+                    reply(nil,[NSString stringWithFormat:@"Не удалось прочитать снимок %lu. Выбери чёткое изображение до 24 МБ.",(unsigned long)(i+1)]);
+                    return;
+                }
+                [pages addObject:text];
+                [self readScreens:results at:i+1 pages:pages];
+            });
         }
-        NSString *text=[lines componentsJoinedByString:@"\n"];
-        Main(^{
-            if(!self.unlocked)reply(nil,@"Сначала открой дневник.");
-            else if(ok&&text.length)reply(text,nil);
-            else reply(nil,@"Текст не распознан. Выбери более чёткий снимок или вставь текст.");
-        });
+    }];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results{
+    [picker dismissViewControllerAnimated:YES completion:^{
+        [self readScreens:results at:0 pages:[NSMutableArray array]];
     }];
 }
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(Reply)reply{
@@ -364,6 +398,11 @@ extern void TaktReloadWidget(void);
         ReplyBool(reply,IsString(d[@"payload"]) && Save(d[@"payload"],file),@"CI report not saved");
         return;
     }
+#if TAKT_WIDGET
+    if(Equal(action,@"nativeChecks")){
+        reply([TaktInspection collect],nil);return;
+    }
+#endif
     if(Equal(action,@"inspectProjection")){
         NSString *text=GroupURL()?[NSString stringWithContentsOfURL:GroupURL() encoding:NSUTF8StringEncoding error:NULL]:nil;
         reply(text?:@"",nil);return;
@@ -436,7 +475,7 @@ extern void TaktReloadWidget(void);
         }else reply(nil,@"Закрой открытое окно и повтори вход.");
     }else if(Equal(action,@"lock"))[self changeLock:[d[@"enable"] boolValue] reply:reply];
     else if(Equal(action,@"export"))[self share:d reply:reply];
-    else if(Equal(action,@"scan"))[self scan:reply];
+    else if(Equal(action,@"scan"))[self scan:[d[@"batch"] boolValue] reply:reply];
     else if(Equal(action,@"allowNotifications")){
         [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert|UNAuthorizationOptionSound completionHandler:^(BOOL granted,NSError *error){
             Main(^{reply(@(granted),nil);});

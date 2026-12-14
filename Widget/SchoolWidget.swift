@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import WidgetKit
 
-private struct Entry: TimelineEntry {
+struct Entry: TimelineEntry {
     let date: Date
     let snapshot: SchoolPlan.Status
     let accent: String
@@ -13,8 +13,8 @@ private struct Entry: TimelineEntry {
     }
 }
 
-private struct Provider: TimelineProvider {
-    private func read() -> SchoolPlan? {
+struct Provider: TimelineProvider {
+    func read() -> SchoolPlan? {
         guard let id = Bundle.main.object(forInfoDictionaryKey: "TaktAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id),
               let data = try? Data(contentsOf: container.appendingPathComponent("Schedule.json")),
@@ -58,8 +58,13 @@ struct TaktDots: View {
     }
 }
 
-private struct DiaryView: View {
+struct DiaryView: View {
+    #if TAKT_SNAPSHOT && targetEnvironment(simulator)
+    let family: WidgetFamily
+    init(family: WidgetFamily = .systemSmall, entry: Entry) { self.family = family; self.entry = entry }
+    #else
     @Environment(\.widgetFamily) private var family
+    #endif
     @Environment(\.widgetRenderingMode) private var rendering
     let entry: Entry
     private var data: SchoolPlan.Status { entry.snapshot }
@@ -243,7 +248,7 @@ private struct DiaryView: View {
             Spacer(minLength: 0)
         }
     }
-    @ViewBuilder private var content: some View {
+    @ViewBuilder var content: some View {
         switch family {
         case .accessoryInline:
             Text(data.active.map { "\($0.shortTitle) · \($0.from)–\($0.to)" } ?? data.label)
@@ -277,7 +282,7 @@ private struct DiaryView: View {
         default: mainInfo(small: true)
         }
     }
-    private var backdrop: some View {
+    var backdrop: some View {
         ZStack {
             Color(red: 0.035, green: 0.034, blue: 0.05)
             RadialGradient(colors: [accent.opacity(0.11), .clear], center: .topLeading, startRadius: 2, endRadius: 215)

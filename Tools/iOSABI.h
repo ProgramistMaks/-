@@ -269,8 +269,9 @@ extern int UIApplicationMain(int,char **,NSString *,NSString *);
 @interface PHPickerFilter:NSObject
 + (instancetype)imagesFilter;
 @end
+enum { PHPickerConfigurationSelectionOrdered=1 };
 @interface PHPickerConfiguration:NSObject
-@property NSInteger selectionLimit;
+@property NSInteger selectionLimit,selection;
 @property(copy) PHPickerFilter *filter;
 @end
 @interface PHPickerViewController:UIViewController
