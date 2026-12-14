@@ -22,6 +22,8 @@ def main():
     runner = hinge.build_launcher(base, info["CFBundleIdentifier"], ROOT/"Tests"/"FirstLaunchTests.swift")
     with temporary_device(*selection) as device:
         sim("install", device, APP, timeout=390)
+        # Import only our synthetic lesson, into this new simulator's library.
+        sim("addmedia", device, ROOT/"Docs"/"Physics.png",timeout=170)
         bundle = base/(device+".xcresult")
         command = ["xcodebuild","test-without-building","-xctestrun",str(runner),"-destination","id="+device,
                    "-resultBundlePath",str(bundle),"-parallel-testing-enabled","NO",
@@ -39,7 +41,17 @@ def main():
         result.check_returncode()
         if "TAKT_CLEAN_LAUNCH_OK" not in output:
             raise RuntimeError("The standalone UI test did not reach the second launch.")
-        print("PASS · Uninstrumented iPhone app, school transfer options, diary tabs, task editor and restart.")
+        if "TAKT_PHOTO_RELAUNCH_OK" not in output:
+            raise RuntimeError("The system photo picker test did not reach the final launch.")
+        sandbox=Path(sim("get_app_container",device,info["CFBundleIdentifier"],"data"))
+        diary=json.loads((sandbox/"Library"/"Application Support"/"Takt-v1.json").read_text())
+        lessons, tasks=diary["lessons"],diary["tasks"]
+        if not (len(lessons)==len(tasks)==1 and not diary["grades"] and
+                lessons[0]["subject"]==tasks[0]["subject"]=="Физика" and
+                lessons[0]["room"]=="103" and tasks[0]["text"]=="Повторить главу" and
+                lessons[0]["from"]=="08:30" and lessons[0]["to"]=="09:15"):
+            raise RuntimeError("Unexpected saved lesson or homework")
+        print("PASS · Uninstrumented iPhone app, external transition, paste, photo picker, Vision, save, cold launch and persisted records.")
 
 
 if __name__ == "__main__":

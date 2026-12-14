@@ -638,7 +638,7 @@ function portalView(p){
 function schoolView(p){
   const example="Пн, 14 декабря\n08:30–09:15 Алгебра каб. 201\nДЗ: № 58, 60\nОценка: 5×2";
   return ["Перенести день",`<form id="schoolForm" class="stack">
-    <div class="school-source">
+    <div class="school-source" role="status" aria-live="polite" aria-atomic="true">
       <div class="school-badge">${I("privacy",16)} Только на этом устройстве</div>
       ${lead(p.expired?"После перехода прошло больше 15 минут. Выбери источник ещё раз.":p.quick?"Выбери данные из «Моей школы». Сначала появится список для проверки.":"Выбери расписание, задание или карточку оценки из «Моей школы». Подойдёт и таблица из «Сетевого города».")}
     </div>
@@ -663,7 +663,10 @@ function planSchoolReturn(){
 }
 function scheduleSchoolReturn(){
   if(!ready||!awaitingSchool||returningToSchool||busy||erasing||document.hidden)return;
-  if($(".sheet form")&&!$("#schoolForm")||currentSheet()?.key==="review"||$("#schoolForm textarea")?.value.trim()){
+  // A dismissed sheet can still be animating out for up to 250 ms.
+  // Never wait on it or append data to its detached form.
+  const key=currentSheet()?.key;
+  if(key&&(key==="review"||key==="school"&&$("#schoolForm textarea")?.value.trim()||key!=="school"&&$(".sheet:not(.leaving) form"))){
     if(!returnHint)toast("Перенос доступен после закрытия формы.");
     returnHint=true;return;
   }
@@ -673,12 +676,12 @@ function scheduleSchoolReturn(){
     let token;
     try{token=await call("takeSchoolReturn");}
     catch(error){
-      if(!$("#schoolForm"))show("school",{quick:true});
+      if(currentSheet()?.key!=="school"||!$("#schoolForm"))show("school",{quick:true});
       throw error;
     }
     if(!token?.mode&&!token?.type)return;
     const mode=token.mode;
-    if(!$("#schoolForm"))show("school",{quick:true,draft:{day:dayKey()},expired:mode==="expired"});
+    if(currentSheet()?.key!=="school"||!$("#schoolForm"))show("school",{quick:true,draft:{day:dayKey()},expired:mode==="expired"});
     const form=$("#schoolForm");
     if(!form)return;
     currentSheet().params.quick=true;
@@ -696,6 +699,11 @@ function schoolStatus(form,message,success=false){
   const source=form.querySelector(".school-source");
   source.innerHTML=`<div class="school-badge">${I(success?"checkCircle":"privacy",16)} ${success?"Текст добавлен":"Только на этом устройстве"}</div>${lead(E(message))}`;
 }
+global.taktSchoolReading=(index,total)=>{
+  const form=$("#schoolForm");
+  if(!form?.querySelector(".scanning")||!Number.isInteger(index)||!Number.isInteger(total)||index<1||index>total||total>7)return;
+  schoolStatus(form,total===1?"Распознаю снимок на iPhone…":"Распознаю снимок "+index+" из "+total+"…");
+};
 function checkedSchoolText(text){
   check(!T.looksLikeSignIn(text),"Похоже на экран входа. Выбери только расписание, оценку или задание без паролей и кодов.");
   return text;
@@ -721,7 +729,7 @@ function receiveSchoolFile(form,attachment){
   check(attachment.type==="table"||attachment.type==="calendar","Выбери файл с расписанием.");
   check(typeof attachment.value==="string"&&attachment.value.length<=2796204,"Слишком большой файл. Выбери файл до 2 МБ.");
   const text=T.decodeSchool(Uint8Array.from(atob(attachment.value),c=>c.charCodeAt(0)));
-  if(attachment.type==="calendar"||/^BEGIN:VCALENDAR/i.test(text.trimStart())){
+  if(attachment.type==="calendar"||/^BEGIN:VCALENDAR\b/i.test(text.trimStart())){
     const result=T.preview(state,T.parseICS(checkedSchoolText(text)));
     check(result.rows.length||result.issues.length||result.duplicates,"В календаре нет занятий.");
     currentSheet().params.draft=Object.fromEntries(new FormData(form));
@@ -747,7 +755,7 @@ async function acquireSchool(form,mode){
     }
     if(quick)schoolStatus(form,"Ничего не выбрано. Можешь повторить перенос или выбрать другой способ.");
   }catch(error){
-    if(quick&&form.isConnected&&!form.elements.text.value)schoolStatus(form,"Записи не изменились. Можно выбрать другой снимок, текст или файл.");
+    if(form.isConnected)schoolStatus(form,form.elements.text.value?"Предыдущий текст сохранён в форме. Проверь его или выбери другой источник.":"Записи не изменились. Можно выбрать другой снимок, текст или файл.");
     throw error;
   }finally{button.classList.remove("scanning");button.removeAttribute("aria-busy");}
 }

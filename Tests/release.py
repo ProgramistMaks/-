@@ -28,6 +28,13 @@ def verify_install_files(archive, widget):
             meta=plistlib.loads(z.read(path))
             require(meta["DTPlatformName"]=="iphoneos" and meta["DTSDKName"].startswith("iphoneos"),
                     "Not an Apple device SDK build")
+            require((meta["CFBundleShortVersionString"],meta["CFBundleVersion"])==("1.1","2"),"Incorrect build number")
+            if path==MAIN:
+                require(meta["LSSupportsOpeningDocumentsInPlace"] is False,"Need an app-private document copy")
+                types=meta["CFBundleDocumentTypes"][0]
+                require(types["CFBundleTypeRole"]=="Viewer" and types["LSHandlerRank"]=="Alternate","Must be an optional viewer")
+                require(set(types["LSItemContentTypes"])=={"public.jpeg","public.png","public.heic","public.plain-text",
+                     "public.comma-separated-values-text","public.tab-separated-values-text","com.apple.ical.ics"},"Check school copy types")
             require(meta["CFBundleDisplayName"]=="Такт","Unexpected display name")
     return len(files)
 

@@ -418,7 +418,7 @@ static NSString *RecognizeText(NSData *bytes){
     request.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
     request.recognitionLanguages=@[@"ru-RU",@"en-US"];
     request.usesLanguageCorrection=YES;
-#if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
+#if TARGET_OS_SIMULATOR
     request.usesCPUOnly=YES;
 #endif
 #if defined(TAKT_PORTABLE_BUILD)
@@ -486,6 +486,11 @@ static NSString *RecognizeText(NSData *bytes){
         }];
         return;
     }
+#endif
+#if !defined(TAKT_PORTABLE_BUILD)
+    NSString *progress=[NSString stringWithFormat:@"window.taktSchoolReading?.(%lu,%lu)",
+                        (unsigned long)(i+1),(unsigned long)results.count];
+    [self.web evaluateJavaScript:progress completionHandler:nil];
 #endif
     [provider loadDataRepresentationForTypeIdentifier:@"public.image" completionHandler:^(NSData *bytes,NSError *error){
         @autoreleasepool {
