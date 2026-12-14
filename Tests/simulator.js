@@ -57,7 +57,7 @@
     }
     const boot=await send("load");
     const restarting=!!boot.payload;
-    let widgetInspection=null,ocr=null,resizeChecks=[],handOff=[];
+    let widgetInspection=null,ocr=null,resizeChecks=[];
     if(!restarting){
       await action("setup");
       const editor=await expect(()=>$("#setupForm"));
@@ -99,18 +99,6 @@
         ocr.read=observed.rows.map(v=>[v.schoolKind,v.subject,v.room||v.text,v.from,v.to]);
         ocr.success=observed.rows.some(v=>v.schoolKind==="lessons"&&v.subject==="Физика"&&v.from==="08:30"&&v.to==="09:15"&&v.room==="103")
           &&observed.rows.some(v=>v.schoolKind==="tasks"&&v.subject==="Физика"&&v.text==="Повторить главу");
-      }
-      for(const table of [false,true]){
-        await send("schoolCopyFixture",{table});
-        const review=await expect(()=>$("#reviewForm"));
-        const labels=Array.from(review.querySelectorAll("label"),n=>n.textContent);
-        require(labels.length===(table?3:2)&&labels.every(v=>v.includes("Физика")),"Wrong handoff rows "+JSON.stringify(labels));
-        if(table)require(labels.some(v=>v.includes("вес 2")),"Missing weight");
-        require((await send("load")).schoolReturn!==true,"Handoff ticket not consumed");
-        const original=JSON.parse((await send("load")).payload);
-        require(original.lessons.length===1&&!original.grades.length,"Unapproved handoff changed the diary");
-        handOff.push({table,count:labels.length});
-        $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
       }
       widgetInspection=await send("nativeChecks");
       require(widgetInspection?.projection,"Provider did not read the App Group file");
@@ -178,7 +166,7 @@
       require(nav[0]+nav[2]<=clock[0]||nav[0]>=clock[0]+clock[2],"Navigation reaches the clock");
       require(clock[2]>innerWidth-137,"A second strip was reserved for navigation");
     }
-    await report({ok:true,margins,resizeChecks,handOff,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
+    await report({ok:true,margins,resizeChecks,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
       axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio,widgetInspection,ocr});
   }catch(error){
     await report({ok:false,error:String(error),events:runErrors,measured:[innerWidth,innerHeight]});

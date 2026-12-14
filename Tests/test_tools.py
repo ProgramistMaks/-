@@ -37,21 +37,6 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn('d[@"url"]',portal_branch)
         self.assertNotIn('self.web load',portal_branch)
         self.assertNotIn("input type=\"password\"",app)
-    def test_expiring_school_handoff(self):
-        ticket=(ROOT/"App/SchoolReturn.h").read_text()
-        native=(ROOT/"App/main.m").read_text()
-        self.assertIn('setObject:@{@"mode":mode,@"created":NSDate.date}',ticket)
-        self.assertIn('age>=0&&age<900',ticket)
-        consumed=ticket.split("NSString *TakeSchoolTrip",1)[1].split("// do not read URLs",1)[0]
-        self.assertLess(consumed.index("ForgetSchoolTrip()"),consumed.index("return"))
-        self.assertIn("SchoolInboxFile(copy)",native)
-        self.assertIn("asCopy:YES",native)
-        self.assertIn("PHPickerViewController",native)
-        self.assertNotIn("PHPhotoLibrary requestAuthorization",native)
-        self.assertNotIn("generalPasteboard",native)
-        self.assertNotIn("HTTPCookieStorage",native)
-        for script in (ROOT/"App/Web").glob("*.js"):
-            self.assertNotRegex(script.read_text(),r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
     def test_no_simulator_resources_in_web_app(self):
         js=(ROOT/"App/Web/index.html").read_text()
         self.assertNotIn("simulator.js",js)

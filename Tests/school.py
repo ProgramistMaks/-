@@ -34,10 +34,10 @@ with sync_playwright() as pw:
     def close():p.locator(".sheet-head [data-action=dismiss]").first.tap()
     try:
         # There is no profile step between returning from the official service and review.
-        click("portal");click("portalMode:paste");click("openPortal:external")
-        p.evaluate("window.taktResume(false);window.taktSchoolReturn()")
-        p.wait_for_selector("#review-records input")
-        assert last("save") is None and last("pasteSchool") is not None
+        click("portal");click("openPortal:external");p.evaluate("window.taktResume(false)")
+        click("school");click("schoolPaste")
+        assert last("save") is None
+        submit();assert last("save") is None
         submit();p.wait_for_selector(".task-body")
         assert data()["tasks"][0]["subject"]=="География"
         click("undo");assert not data()["tasks"]

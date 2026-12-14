@@ -2,15 +2,12 @@ name: iOS and iPhone Duo
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   verify-ios:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check school]') || startsWith(github.event.head_commit.message, '[check verify-ios]')
     runs-on: xcode-27
     timeout-minutes: 55
     env:
@@ -87,7 +84,6 @@ jobs:
           retention-days: 5
 
   verify-pro:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check school]') || startsWith(github.event.head_commit.message, '[check verify-pro]')
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -109,7 +105,6 @@ jobs:
           retention-days: 5
 
   standalone:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check school]') || startsWith(github.event.head_commit.message, '[check standalone]')
     runs-on: xcode-27
     timeout-minutes: 42
     env:

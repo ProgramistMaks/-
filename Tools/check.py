@@ -48,7 +48,7 @@ def main():
         if args.chromium:engines.append("chromium")
         run(PY,"-u","Tests/flows.py",*engines)
     if args.web:
-        for name in ("opening","bridge","recovery","imports","school","return_flow","widgets","live","duo","interactions","endurance","long_data","rehearsal"):
+        for name in ("opening","bridge","recovery","imports","school","sync_web","widgets","live","duo","interactions","endurance","long_data","rehearsal"):
             flags = ["--packaged"] if name=="rehearsal" and args.portable else []
             run(PY,"-u",f"Tests/{name}.py",*flags)
         if args.images:run(PY,"-u","Tests/look.py")

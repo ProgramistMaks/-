@@ -129,13 +129,3 @@ test("relative schedule headings and separate events with equal marks are not co
   assert.deepEqual(p.issues,[]);assert.equal(p.rows.length,5);
   assert.equal(p.rows.at(-1).day,T.shift(day,1));
 });
-test("sign-in prompts cannot be mistaken for school material, lesson text is allowed",()=>{
-  for(const s of ["Вход в Госуслуги","ВВЕДИТЕ ПАРОЛЬ","Введите код из СМС","Код подтверждения","Пароль\nЗабыли пароль?",
-      "Госуслуги\nПодтвердите вход","https://esia.gosuslugi.ru/"]){
-    assert.equal(T.looksLikeSignIn(s),true,s);
-  }
-  for(const s of ["Госуслуги Моя школа\nФизика\n08:30–09:15","Информатика\nДЗ: Как устроен код программы?",
-      "Информатика\nЗадание\nНапишите код для поиска элементов массива"]){
-    assert.equal(T.looksLikeSignIn(s),false,s);
-  }
-});

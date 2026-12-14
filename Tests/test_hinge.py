@@ -1,7 +1,7 @@
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as XML
-import plistlib, struct, tempfile, unittest
+import plistlib, subprocess, tempfile, unittest
 from Tools.hinge import NAME, project, check_events
 from Tools.simulator import capture
 
@@ -48,9 +48,34 @@ class HingeChecks(unittest.TestCase):
     def test_duo_needs_an_explicit_display_and_a_real_png(self,sim):
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)/"test.png"
-            out.write_bytes(b"bad")
+            fixture=(Path(__file__).resolve().parents[1]/"Docs"/"Preview"/"inner-book.png").read_bytes()
+            out.write_bytes(fixture)
+            sim.side_effect=lambda *args,**kw: Path(args[-1]).write_bytes(fixture[:24])
             with self.assertRaises(RuntimeError):capture("temp",out,True)
             self.assertIn("--display=1",sim.call_args.args)
-            out.write_bytes(bytes.fromhex("89504e470d0a1a0a0000000d49484452")+struct.pack(">II",1206,2622))
+            self.assertEqual(out.read_bytes(),fixture)
+            sim.side_effect=lambda *args,**kw: Path(args[-1]).write_bytes(fixture)
             capture("temp",out,False)
             self.assertNotIn("--display=1",sim.call_args.args)
+
+    @patch("Tools.simulator.sim")
+    def test_screenshot_timeout_retries_only_the_capture_on_the_same_display(self,sim):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"test.png"
+            fixture=(Path(__file__).resolve().parents[1]/"Docs"/"Preview"/"inner-book.png").read_bytes()
+            def attempt(*args,**kw):
+                if sim.call_count==1:
+                    Path(args[-1]).write_bytes(fixture[:48])
+                    raise subprocess.TimeoutExpired("simctl",kw["timeout"])
+                Path(args[-1]).write_bytes(fixture)
+            sim.side_effect=attempt
+            capture("temp",out,True)
+            self.assertEqual(sim.call_count,2)
+            self.assertEqual(out.read_bytes(),fixture)
+            self.assertEqual(sim.call_args_list[0].args[:-1],sim.call_args_list[1].args[:-1])
+            self.assertNotEqual(sim.call_args_list[0].args[-1],sim.call_args_list[1].args[-1])
+            self.assertEqual(sim.call_args_list[0].args[:-1],("io","temp","screenshot","--display=1"))
+            sim.reset_mock()
+            sim.side_effect=subprocess.TimeoutExpired("simctl",180)
+            with self.assertRaises(subprocess.TimeoutExpired):capture("temp",out,True)
+            self.assertEqual(sim.call_count,2)
