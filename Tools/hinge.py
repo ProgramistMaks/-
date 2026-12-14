@@ -6,12 +6,12 @@ from xml.etree import ElementTree as XML
 SOURCE=Path(__file__).resolve().parents[1]/"Tests"/"HingeTests.swift"
 NAME="TaktDuoUITests"
 
-def project(base,bundle):
+def project(base,bundle,source=SOURCE):
     if not re.fullmatch(r"[A-Za-z0-9.-]+",bundle):raise ValueError("Invalid bundle")
     proj=base/(NAME+".xcodeproj")
     schemes=proj/"xcshareddata"/"xcschemes"
     schemes.mkdir(parents=True,exist_ok=True)
-    (base/"HingeTests.swift").write_text(SOURCE.read_text().replace("__BUNDLE__",bundle))
+    (base/"HingeTests.swift").write_text(source.read_text().replace("__BUNDLE__",bundle))
     objects={}
     def add(isa,**values):
         identifier=f"ABCD{len(objects)+1:020X}"
@@ -77,9 +77,9 @@ def check_events(events, rotation=False):
     if not any(e["folded"] for e in events):raise RuntimeError("No active fold geometry reported")
     if abs(events[-1]["w"]*events[-1]["h"]-area)>5:raise RuntimeError("No return to the outside display")
 
-def build_launcher(base,bundle):
+def build_launcher(base,bundle,source=SOURCE):
     directory=base/"HingeTest"
-    proj=project(directory,bundle)
+    proj=project(directory,bundle,source)
     derived=directory/"Derived"
     command=["xcodebuild","build-for-testing","-quiet","-project",str(proj),"-scheme",NAME,
              "-destination","generic/platform=iOS Simulator","-derivedDataPath",str(derived),
