@@ -32,6 +32,9 @@
       const session=Date.now()+"-"+Math.random().toString(16).slice(2,8);
       let signature="",observed="",lastChange=performance.now();
       const poses=[];
+      let resumed=0;
+      const resume=window.taktResume;
+      window.taktResume=(...args)=>{resumed++;return resume(...args);};
       const poll=async()=>{
         const root=document.documentElement;
         const button=$(".sheet-head [data-action=dismiss]");
@@ -40,7 +43,7 @@
         const phase={w:innerWidth,h:innerHeight,axis:root.dataset.axis,edge:root.dataset.edge,
           folded:root.classList.contains("folded"),ready:root.dataset.geometry==="native",
           draft:editor.isConnected&&editor.elements.subject.value===ss&&editor.elements.text.value===draft,
-          button:!!inside,session};
+          button:!!inside,session,resumed};
         const key=JSON.stringify(phase);
         if(key!==observed){observed=key;lastChange=performance.now();}
         if(key!==signature&&performance.now()-lastChange>490){

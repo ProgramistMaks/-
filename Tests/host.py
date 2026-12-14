@@ -12,7 +12,7 @@ native_test="""
      await new Promise(resolve=>{window.resumeAction=resolve});
    }
    switch(action){
-    case "load":return {payload:db,lock,widget:true,bell:true,lowPower:true,route:""};
+    case "load":return {payload:db,lock,widget:!window.testStandalone,bell:!window.testStandalone,lowPower:true,route:""};
     case "lock":return lock=msg.enable;
     case "pasteFixture":return "География\\nДЗ: Карта";
     case "pasteSchool":return "География\\nДЗ: Карта";

@@ -33,6 +33,17 @@ class HingeChecks(unittest.TestCase):
         with self.assertRaises(RuntimeError):check_events([start,landscape,start])
         with self.assertRaises(RuntimeError):check_events([start,start],rotation=True)
         with self.assertRaises(RuntimeError):check_events([start,landscape],rotation=True)
+    def test_external_screen_resume_is_distinct_from_rotation(self):
+        p=dict(w=466,h=678,folded=False,session="s1",button=True,ready=True,draft=True,resumed=0)
+        back={**p,"resumed":1}
+        landscape={**p,"w":678,"h":466}
+        check_events([p,back],resume=True)
+        check_events([p,landscape,back],rotation=True,resume=True)
+        with self.assertRaises(RuntimeError):check_events([p,p],resume=True)
+        with self.assertRaises(RuntimeError):check_events([p,back],rotation=True,resume=True)
+        with self.assertRaises(RuntimeError):check_events([p,landscape,back],resume=True)
+        with self.assertRaises(RuntimeError):check_events([p,{**back,"draft":False}],resume=True)
+        with self.assertRaises(RuntimeError):check_events([p,{**back,"session":"s2"}],resume=True)
     @patch("Tools.simulator.sim")
     def test_duo_needs_an_explicit_display_and_a_real_png(self,sim):
         with tempfile.TemporaryDirectory() as tmp:

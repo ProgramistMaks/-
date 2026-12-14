@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from copy import deepcopy
 import unittest
-from Tools.sign import APPID, GROUP, TEAM, compatible, profile_entitlements
+from Tools.sign import APPID, GROUP, TEAM, compatible, profile_entitlements, profile_ids
 
 class SigningTests(unittest.TestCase):
     def setUp(self):
@@ -41,3 +41,37 @@ class SigningTests(unittest.TestCase):
                 compatible(self.profile,{**other,key:bad})
         other["Entitlements"][TEAM]="ANOTHER"
         with self.assertRaises(ValueError):compatible(self.profile,other)
+
+    def test_selects_ids_from_profiles(self):
+        main=deepcopy(self.profile)
+        self.assertEqual(profile_ids(main),("org.example.school", None))
+        widget=deepcopy(main)
+        widget["Entitlements"][APPID]+=".now"
+        widget["Entitlements"][GROUP]=["group.org.example.school","group.another"]
+        self.assertEqual(profile_ids(main, widget),("org.example.school", "group.org.example.school"))
+        self.assertEqual(main,self.profile)
+
+    def test_does_not_guess_a_group(self):
+        widget=deepcopy(self.profile)
+        widget["Entitlements"][APPID]+=".now"
+        with self.assertRaisesRegex(ValueError, "Several"):
+            profile_ids(self.profile, widget)
+        self.assertEqual(profile_ids(self.profile, widget, "group.org.example.school"),
+                         ("org.example.school", "group.org.example.school"))
+        with self.assertRaises(ValueError):
+            profile_ids(self.profile, widget, "group.not-authorized")
+        with self.assertRaises(ValueError):
+            profile_ids(self.profile, None, "group.org.example.school")
+        for bad in ([],["group.*"],["group.other"], "group.org.example.school"):
+            widget["Entitlements"][GROUP]=bad
+            with self.assertRaises(ValueError):
+                profile_ids(self.profile, widget)
+
+    def test_rejects_wildcard_or_wrong_extension(self):
+        for bad in ("PREFIX.*", "PREFIX.org.example.*", "OTHER.org.example.school", "no-prefix"):
+            main=deepcopy(self.profile)
+            main["Entitlements"][APPID]=bad
+            with self.assertRaises(ValueError):
+                profile_ids(main)
+        with self.assertRaisesRegex(ValueError, "widget profile"):
+            profile_ids(self.profile, self.profile)

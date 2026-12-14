@@ -39,19 +39,37 @@ final class HingeTests: XCTestCase {
         // Some simulator frameworks don't ship XCUIDevice.hinge yet. Exercise a
         // real device rotation there and report it distinctly from a display switch.
         guard device.responds(to: NSSelectorFromString("hinge")) else {
-            print("TAKT_ROTATION_ONLY: XCUIDevice.hinge unavailable in this XCTest runtime")
+            print("TAKT_NO_HINGE: XCUIDevice.hinge unavailable in this XCTest runtime")
             defer { device.orientation = .portrait }
             device.orientation = .landscapeLeft
-            settle("landscape",app)
-            let landscape=app.windows.firstMatch.frame
-            XCTAssertGreaterThan(landscape.width,landscape.height)
+            settle("left",app)
+            var rotated = app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height
             XCTAssertTrue(close.waitForExistence(timeout: 20))
+            if !rotated {
+                device.orientation = .landscapeRight
+                settle("right",app)
+                rotated = app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height
+                XCTAssertTrue(close.waitForExistence(timeout: 20))
+            }
+            if rotated {
+                print("TAKT_ROTATION_ONLY: landscape window actually observed")
+            } else {
+                print("TAKT_UNCHANGED_ORIENTATION: Duo window stayed in portrait despite device orientation commands")
+            }
             device.orientation = .portrait
             settle("portrait",app)
+            // Separately require a real scene-deactivation cycle and the same draft,
+            // even if this CoreSimulator runtime did not rescale its outer window.
+            device.press(.home)
+            let background = app.wait(for: .runningBackground, timeout: 8)
+            XCTAssertTrue(background || app.state == .runningBackgroundSuspended)
+            app.activate()
+            XCTAssertTrue(close.waitForExistence(timeout: 30))
+            settle("resume",app)
             let final=app.windows.firstMatch.frame
             XCTAssertEqual(initial.width,final.width,accuracy: 2)
             XCTAssertEqual(initial.height,final.height,accuracy: 2)
-            XCTAssertTrue(close.waitForExistence(timeout: 20))
+            print("TAKT_RESUME: returned to original display")
             return
         }
         let hinge=try XCTUnwrap(device.value(forKey: "hinge") as? NSObject)

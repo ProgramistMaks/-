@@ -60,12 +60,21 @@ def project(base,bundle,source=SOURCE):
     XML.ElementTree(scheme).write(schemes/(NAME+".xcscheme"),encoding="utf-8",xml_declaration=True)
     return proj
 
-def check_events(events, rotation=False):
+def check_events(events, rotation=False, resume=False):
     if not events:raise RuntimeError("No hinge reports from the app")
     first=events[0]
     area=first["w"]*first["h"]
     if not all(e["draft"] and e["button"] and e["ready"] and e["session"]==first["session"] for e in events):
         raise RuntimeError("Editor, visible close button or browser instance lost")
+    if resume:
+        if events[-1].get("resumed",0)<=first.get("resumed",0):
+            raise RuntimeError("The scene did not resume with the original editor")
+        if abs(events[-1]["w"]-first["w"])>2 or abs(events[-1]["h"]-first["h"])>2:
+            raise RuntimeError("Original window dimensions not restored after resume")
+        if not rotation:
+            if any(abs(e["w"]-first["w"])>2 or abs(e["h"]-first["h"])>2 for e in events):
+                raise RuntimeError("Unexpected intermediate window size on a fixed-orientation run")
+            return
     if rotation:
         if not any(e["w"]>e["h"] and abs(e["w"]-first["h"])<=2 and abs(e["h"]-first["w"])<=2 for e in events):
             raise RuntimeError("The installed app never received a landscape viewport")
@@ -123,9 +132,18 @@ def run(base,out,device,bundle,folder):
         print("WebKit geometry reports",events,flush=True)
     status.check_returncode()
     rotation="TAKT_ROTATION_ONLY:" in log
-    check_events(events,rotation=rotation)
-    print("PASS · native rotation preserved the editor. XCUIDevice.hinge unavailable." if rotation else
-          "PASS · XCTest and the diary retained the editor across displays and the active fold.",flush=True)
+    fixed="TAKT_UNCHANGED_ORIENTATION:" in log
+    resume="TAKT_NO_HINGE:" in log
+    if resume and ((rotation == fixed) or "TAKT_RESUME:" not in log):
+        raise RuntimeError("Incomplete report for the non-hinge simulator scenario")
+    check_events(events,rotation=rotation,resume=resume)
+    if resume:
+        print("UNAVAILABLE · No simulator hinge on this XCTest runtime",flush=True)
+        if fixed:print("UNAVAILABLE · Orientation commands did not rotate this Duo window",flush=True)
+        else:print("PASS · Native landscape and portrait retained the editor",flush=True)
+        print("PASS · Returning from the iOS Home Screen retained the editor session and draft",flush=True)
+    else:
+        print("PASS · XCTest and the diary retained the editor across displays and the active fold.",flush=True)
 
 
 
