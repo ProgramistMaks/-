@@ -28,7 +28,19 @@ final class HingeTests: XCTestCase {
     func testEditorWhileSwitchingDisplays() throws {
         continueAfterFailure = false
         let device=XCUIDevice.shared
-        let hinge=try XCTUnwrap(device.hinge)
+        // The published Objective-C properties are not exposed by every Swift overlay.
+        // Look up only the two documented XCUIAutomation properties in this test host.
+        guard device.responds(to: NSSelectorFromString("hinge")) else {
+            return XCTFail("This XCTest runtime lacks the documented XCUIDevice.hinge")
+        }
+        let hinge=try XCTUnwrap(device.value(forKey: "hinge") as? NSObject)
+        guard hinge.responds(to: NSSelectorFromString("setAngle:")) else {
+            return XCTFail("XCUIHinge.angle setter unavailable")
+        }
+        func position(_ angle: CGFloat) {
+            hinge.setValue(NSNumber(value: Double(angle)), forKey: "angle")
+            print("TAKT_HINGE", angle, hinge.value(forKey:"angle") as Any)
+        }
         let app=XCUIApplication(bundleIdentifier: "__BUNDLE__")
         app.launchArguments += ["-TaktPositions"]
         app.launch()
@@ -37,18 +49,18 @@ final class HingeTests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 60), "Editor is not accessible")
         settle("outside",app)
         let initial=app.windows.firstMatch.frame
-        defer { hinge.angle = 0 }
-        hinge.angle = .pi
+        defer { position(0) }
+        position(.pi)
         settle("inside",app)
         let inner=app.windows.firstMatch.frame
         XCTAssertGreaterThan(inner.width*inner.height,initial.width*initial.height*1.25)
         XCTAssertTrue(close.waitForExistence(timeout: 20))
-        hinge.angle = .pi*130/180
+        position(.pi*130/180)
         settle("book",app)
         XCTAssertTrue(close.waitForExistence(timeout: 20))
-        hinge.angle = .pi
+        position(.pi)
         settle("flat",app)
-        hinge.angle = 0
+        position(0)
         settle("returned",app)
         XCTAssertTrue(close.waitForExistence(timeout: 20))
         let final=app.windows.firstMatch.frame
