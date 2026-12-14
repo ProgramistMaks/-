@@ -10,7 +10,7 @@ import Glibc
 struct SafariInbox {
     enum Failure: Error { case unavailable, invalid }
     let directory: URL
-    private var file: URL { directory.appendingPathComponent("Pending-v1.json") }
+    private var file: URL { directory.appendingPathComponent("TaktSafari-Pending-v1.json") }
     private let maxBytes = 1_500_000
     private let manager = FileManager.default
     init(root: URL) {

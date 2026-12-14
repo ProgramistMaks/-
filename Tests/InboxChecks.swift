@@ -36,7 +36,7 @@ struct InboxChecks {
         invalid { _ = try ask("enable") }
         try verify(box.app("enable")["status"] as? String == "waiting","First run")
         let ticket = try ask("state")["ticket"] as! String
-        func push(_ rows:[Object], _ learner:String, _ source:UUID, _ grant:String) throws -> Object {
+        @Sendable func push(_ rows:[Object], _ learner:String, _ source:UUID, _ grant:String) throws -> Object {
             let page:Object=["learner":learner,"changes":rows,"missed":0,"status":"ready"]
             return try box.handle(["action":"push","ticket":grant,"page":page], profile:source)
         }

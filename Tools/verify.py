@@ -40,7 +40,8 @@ def binary(data, widget, require_duo, with_widget=False,safari=False):
     needed = {"WidgetKit","SwiftUI"} if widget else {"UIKit","WebKit","SafariServices","UserNotifications","PhotosUI","Vision","LocalAuthentication"}
     if safari:
         needed={"SafariServices"}
-        require(b"SafariWebExtensionHandler" in data and b"Pending-v1.json" in data,"Safari executable missing handler or shared inbox")
+        require(b"SafariWebExtensionHandler" in data,"Safari executable missing handler")
+        require(b"TaktSafari-Pending-v1.json" in data,"Safari executable missing shared storage path")
     elif with_widget:needed.add("ActivityKit")
     require(needed.issubset(libs), "Missing frameworks "+str(needed-libs))
     if not widget and not safari:

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/ios.yml', 'Safari/**', 'Tools/package.py', 'Shared/SafariInbox.swift', 'Tests/simulator.js', 'App/SafariBridge.swift']
+    paths: ['.github/workflows/ios.yml', 'Safari/**', 'Tools/package.py', 'Shared/SafariInbox.swift', 'Tests/simulator.js', 'App/SafariBridge.swift', 'Tests/SafariUITests.swift', 'Tools/safari_ui.py']
 
 permissions:
   contents: read
@@ -132,6 +132,7 @@ jobs:
           retention-days: 5
 
   verify-safari:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[safari-ui]')
     runs-on: xcode-27
     timeout-minutes: 50
     strategy:
@@ -174,5 +175,24 @@ jobs:
         with:
           name: Safari-${{ matrix.device }}
           path: artifacts/Simulator
+          if-no-files-found: warn
+          retention-days: 5
+
+  safari-ui:
+    runs-on: xcode-27
+    timeout-minutes: 36
+    env:
+      TZ: Europe/Moscow
+    steps:
+      - *checkout
+      - *toolchain
+      - name: Test Safari in an empty iPhone Simulator with a loopback-only sample
+        run: python3 -u Tools/safari_ui.py
+      - name: Retain the local sample test
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Safari-loopback
+          path: artifacts/Browser
           if-no-files-found: warn
           retention-days: 5
