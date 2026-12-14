@@ -3,7 +3,8 @@
 "use strict";
 const messages={
   off:["Дневник из СГО","После входа через Госуслуги открой дневник. Вернёшься в «Такт» — уроки, ДЗ и оценки появятся здесь."],
-  waiting:["Жду страницу дневника","Открой свой дневник в обычной вкладке Safari. Дождись, пока появятся записи, и вернись сюда."],
+  waiting:["Жду расширение Safari","Проверь, разрешён ли доступ к sgo.volganet.ru. После входа открой дневник в обычной вкладке Safari."],
+  connected:["Safari на связи","Сайт открыт, но записей пока нет. Открой раздел «Дневник» или «Расписание» с датами и предметами."],
   unreadable:["Записи не найдены","Проверь, есть ли на открытой странице дата и названия предметов. Для уроков нужно время звонков."],
   multiple:["На странице несколько учеников","Открой дневник только одного ученика. Записи с общей страницы пропущены."],
   mismatch:["Профиль изменился","Используй прежний профиль Safari и того же ученика. Записи из другого профиля пропущены."],
@@ -53,23 +54,22 @@ function create({call,icon,btn,rail,lead,small,escape}){
     const note=last?.conflicts?"Есть расхождения с личными правками. Свои записи ты найдёшь в дневнике.":ok&&summary.missed?"Часть записей пропущена. Уроки без времени звонков в расписание не попадают.":"";
     const title=problem?"Нужно повторить":summary.pending?"Сохраняю записи…":ok&&last?.conflicts?"Проверь изменения":ok&&last&&!last.added&&!last.updated?"Новых записей нет":heading;
     const steps=[
-      ["Включи расширение","В настройках iPhone открой Safari → Расширения → «Такт · СГО». Разреши доступ к sgo.volganet.ru."],
-      ["Войди через Госуслуги","В обычной вкладке Safari открой СГО и выбери свой дневник. Если ссылка открылась в другом браузере, введи sgo.volganet.ru в Safari."],
+      ["Включи «Такт · СГО»","В меню страницы Safari выбери «Управлять расширениями». Включи расширение. Теперь нажми «Такт» в меню и разреши доступ к sgo.volganet.ru."],
+      ["Войди через Госуслуги","Открой свой дневник в обычной вкладке Safari. Если iPhone выбрал другой браузер, введи sgo.volganet.ru в Safari."],
       ["Вернись в «Такт»","Записи с открытых страниц сохранятся сами. Для обновления снова открой нужную неделю в Safari."]
     ];
     const guide=`<ol class="sgo-guide">${steps.map(([name,desc],i)=>`<li><span>${i+1}</span><div><b>${name}</b>${lead(desc)}</div></li>`).join("")}</ol>`;
     const bring=`<div class="sgo-label">${icon("privacy",16)} Только на этом iPhone</div>`;
     const info=`<div class="sgo-notes">${bring}${lead("Для одного ученика. Если СГО не показывает имя, «Такт» не отличит смену ученика. Перед сменой отключи перенос.","tiny")}</div>`;
     const controls=problem?btn("sgoRetry","Повторить","refresh"):btn(active?"sgoOpen":"sgoEnable",active?"Открыть СГО":"Подключить СГО","exit");
-    const stepsView=active?`<details class="instructions box" ${status==="waiting"?"open":""}><summary>Как настроить Safari</summary>${guide}</details>`:guide;
+    const stepsView=`<details class="instructions box" ${status==="waiting"||!active?"open":""}><summary>Как настроить Safari</summary>${guide}</details>`;
     return ["Моя школа",`<div class="stack sgo">
       <section class="box sgo-head ${ok?"arrived":""}" role="status" aria-live="polite">
         <div class="sgo-label">${icon(ok?"checkCircle":"portal",18)} ${ok?escape(dateLabel()):"sgo.volganet.ru"}</div>
         <h3>${escape(title)}</h3>${lead(escape(problem||text))}
         ${totals}${note?lead(note,"tiny"):""}
       </section>
-      ${active?controls+stepsView:stepsView+info+controls}
-      ${active?info:""}
+      ${active?controls+stepsView+info:info+controls+stepsView}
       <div class="box group">
         ${rail("openPortal:external","portal","«Моя школа»","Официальное приложение без переноса")}
         ${active?rail("sgoDisable","privacy","Отключить перенос","Сохранённые записи останутся"):""}

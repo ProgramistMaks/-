@@ -92,6 +92,9 @@ def run(base,server):
         if saved.exists():
             db=json.loads(saved.read_text())
             print("TAKT_ITEMS",len(db["lessons"]),len(db["tasks"]),len(db["grades"]),flush=True)
+            print("TAKT_FIXTURE", "time matches", [x.get("from") for x in db["lessons"]]==["08:30"],
+                  "task matches", [x.get("text") for x in db["tasks"]]==["Выучить ноты"],
+                  "mark matches", [x.get("value") for x in db["grades"]]==[5],flush=True)
         result.check_returncode()
         if not server.loads or not saved.exists() or "TAKT_SAFARI_OK" not in output:
             raise RuntimeError("Could not verify handoff from Safari.")

@@ -17,7 +17,7 @@ const denied="script,style,noscript,template,form input,input,textarea,select,op
 const columnRules=[
  ["day",/^(?:дата(?: урока| занятия| проведения| получения оценки)?|день(?: недели)?)$/u],
  ["number",/^(?:№(?: п\/п| урока| занятия)?|номер(?: урока)?|урок)$/u],
- ["subject",/^(?:(?:учебный )?предмет(?:ы| и учитель| и кабинет)?|наименование предмета|название предмета|дисциплина|занятие)$/u],
+ ["subject",/^(?:(?:учебный )?предмет(?:ы| и учитель| и кабинет| и тема урока| класс| и группа)?|наименование предмета|название предмета|дисциплина|занятие)$/u],
  ["time",/^(?:время(?: урока| занятия| проведения| звонков)?|звонки|начало и конец)$/u],
  ["from",/^начало(?: урока)?$/u],["to",/^(?:окончание|конец)(?: урока)?$/u],
  ["room",/^(?:каб(?:инет)?|ауд(?:итория)?|№ кабинета|каб №|кабинет №)$/u],
@@ -34,7 +34,7 @@ function localToday(){
   return [field("year"),field("month"),field("day")].join("-");
 }
 function dateKey(input,today){
-  let s=fold(input).replace(dayLabels,"").replace(/(?:,\s*)?\s*г\.?$/u,"");
+  let s=fold(input).replace(dayLabels,"").replace(/\s*\((?:сегодня|вчера|завтра)\)$/iu,"").replace(/(?:,\s*)?\s*г\.?$/u,"");
   if(s==="сегодня")return today;
   if(s==="вчера"||s==="завтра")return new Date(Date.parse(today)+(s==="вчера"?-1:1)*86400000).toISOString().slice(0,10);
   let weekday=-1;
@@ -119,7 +119,7 @@ function environment(doc){
   function dateAbove(el,today){
     for(let node=el,level=0;node&&level<5;node=node.parentElement,level++){
       let p=node.previousElementSibling;
-      for(let i=0;p&&i<6;i++,p=p.previousElementSibling){
+      for(let i=0;p&&i<18;i++,p=p.previousElementSibling){
         if(!visible(p))continue;
         if(p.matches("table, [role=table], [role=grid]"))break;
         const h=p.matches(headings)?p:p.querySelector(headings);
@@ -138,11 +138,83 @@ function environment(doc){
   }
   return {visible,lines,read,dateAbove};
 }
-function parseTable(table,today,env,accept,miss){
+// Some schedules use one date per column, with times down the side.
+// Read a matrix only with explicit column dates and an unambiguous row label.
+function parseGrid(body,today,env,accept,miss,context){
+  const {visible,read,lines}=env;
+  const cells=tr=>Array.from(tr.cells||tr.querySelectorAll('[role=gridcell],[role=columnheader],[role=cell],[role=rowheader]'));
+  let axis=null;
+  for(const tr of body){
+    if(!visible(tr))continue;
+    const cs=cells(tr);
+    if(cs.length<3||cs.length>40)continue;
+    const labels=cs.map(c=>read(c,80)),keys=labels.map(column);
+    const subject=keys.indexOf("subject"),time=keys.indexOf("time"),number=keys.indexOf("number");
+    if((time>=0||number>=0||subject>=0)&&labels.length>=3){
+      const days=labels.map(v=>dateKey(v,today));
+      const dates=days.filter(Boolean);
+      if(dates.length>=2&&new Set(dates).size===dates.length){
+        if(subject>=0&&time<0&&context.marks)axis={type:"grades",days,subject};
+        else if(subject<0&&(time>=0||number>=0)&&context.schedule)axis={type:"lessons",days,time,number};
+        if(axis)continue;
+      }
+    }
+    if(!axis||cs.length!==axis.days.length||cs.some(c=>c.colSpan>1||c.rowSpan>1))continue;
+    for(const [i,day] of axis.days.entries()){
+      if(!day||!visible(cs[i]))continue;
+      const fragments=lines(cs[i],290);
+      if(!fragments.length||empty.test(fragments.join(" ")))continue;
+      if(axis.type==="grades"){
+        const grade=fragments.join(" ");
+        if(marks(grade)?.length)accept({subject:read(cs[axis.subject],72),grade},day);
+        else miss();
+      }else{
+        const period=read(cs[axis.time],60)||read(cs[axis.number],60);
+        const timing=period.match(timeRange)?.[0]||fragments.find(f=>timeRange.test(f));
+        const n=read(cs[axis.number],10);
+        const slot=context.bells.get(n);
+        if(!timing&&!slot){miss();continue;}
+        const title=read(cs[i].querySelector(".subject-name,.lesson-name,.lesson-subject,.subject"),72)||
+          fragments.find(v=>!timeRange.test(v)&&!/^(?:каб|ауд\.|учитель[: ])/iu.test(v));
+        const room=fragments.find(v=>/^(?:каб(?:инет)?\.?|ауд\.)\s*[:№]?\s*[\p{L}\d.-]+$/iu.test(v))||"";
+        if(title)accept({subject:title,time:timing||slot,room},day);
+      }
+    }
+  }
+  return !!axis;
+}
+// Optional, same-page bell schedule. Ambiguous shifts are never guessed.
+function readBells(tables,env){
+  const {visible,read}=env;
+  const result=new Map();
+  for(const table of tables){
+    if(!visible(table)||!table.rows||table.rows.length>25)continue;
+    const caption=read(table.caption,80)||read(table.previousElementSibling,80);
+    if(!/^(?:расписание звонков|звонки)(?:$|[ (])/iu.test(caption))continue;
+    let labels=null;
+    for(const tr of table.rows){
+      if(!visible(tr))continue;
+      const cs=Array.from(tr.cells).map(c=>read(c,52));
+      if(!labels){
+        const headers=cs.map(column);
+        if(headers.includes("number")&&(headers.includes("time")||headers.includes("from")&&headers.includes("to")))labels=headers;
+        continue;
+      }
+      const n=cs[labels.indexOf("number")];
+      const time=cs[labels.indexOf("time")]||[cs[labels.indexOf("from")],cs[labels.indexOf("to")]].join("–");
+      if(!/^(?:[1-9]|1[0-5])$/.test(n)||!timeRange.test(time))continue;
+      if(result.has(n)&&result.get(n)!==time)return new Map();
+      result.set(n,time);
+    }
+  }
+  return result;
+}
+function parseTable(table,today,env,accept,miss,context){
   const {visible,read,dateAbove,lines}=env;
   if(!visible(table))return;
   const body=table.matches("table")?Array.from(table.rows):Array.from(table.querySelectorAll("[role=row]"));
   if(body.length>500)return;
+  if((context.schedule||context.marks)&&parseGrid(body,today,env,accept,miss,context))return;
   let cols=[],day=dateKey(read(table.caption,80),today)||dateAbove(table,today),spans=new Map();
   for(const tr of body){
     if(!visible(tr)||tr.closest("table,[role=table],[role=grid]")!==table)continue;
@@ -191,6 +263,7 @@ function parseTable(table,today,env,accept,miss){
       }else values[key]=read(cell,key==="task"?4000:key==="note"?500:100);
     }
     if(cols.includes("day"))day=dateKey(values.day,today);
+    if(!values.time&&!values.from&&!values.extraTime&&context.bells.has(values.number))values.time=context.bells.get(values.number);
     if(values.subject)accept(values,day);
   }
 }
@@ -231,9 +304,9 @@ async function scan(doc,url,today=localToday()){
   const miss=()=>{missed++;};
   function add(kind,row){
     if(rows.length>=420){miss();return;}
-    const base=[row.day,fold(row.subject),kind];
-    // Count separate same-subject lessons/marks within the day. A changed
-    // value, time, assignment text or classroom keeps its original position.
+    const base=[row.day,kind==="lessons"?row.from:fold(row.subject),kind];
+    // A replacement in the same time slot supersedes that lesson. Separate
+    // marks for the same subject retain their multiplicity within the day.
     const key=JSON.stringify(base);
     const index=occurrences.get(key)||0;
     occurrences.set(key,index+1);
@@ -269,7 +342,13 @@ async function scan(doc,url,today=localToday()){
   // Restrict extraction to tables with a diary header and explicitly grouped cards.
   const tables=doc.querySelectorAll("table,[role=table],[role=grid]");
   if(tables.length>80)return null;
-  for(const table of tables)parseTable(table,today,env,accept,miss);
+  const labelsOnPage=Array.from(doc.querySelectorAll("h1,h2,.page-title,caption")).slice(0,20).map(h=>env.read(h,85));
+  const context={
+    bells:readBells(tables,env),
+    schedule:/(?:schedule|timetable)/i.test(address.pathname)||labelsOnPage.some(t=>/^расписание(?:$|[ ,:])/iu.test(t)),
+    marks:/(?:marks|grades)/i.test(address.pathname)||labelsOnPage.some(t=>/^(?:оценки|успеваемость|текущие (?:отметки|оценки))(?:$|[ ,:])/iu.test(t))
+  };
+  for(const table of tables)parseTable(table,today,env,accept,miss,context);
   const cardPattern="article,.lesson,.lesson-card,.diary-lesson,.diary-entry,.schedule-item,.homework-card,.grade-card,li.lesson-item,[role=listitem]";
   const cards=doc.querySelectorAll(cardPattern);
   if(cards.length<=500)for(const card of cards)if(!card.querySelector(cardPattern))parseCard(card,today,env,accept);

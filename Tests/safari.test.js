@@ -55,6 +55,6 @@ test("only an ordinary top-level SGO tab may send a page. Only the extension pop
   assert.equal(calls.length,0);
   assert.ok(await new Promise(r=>handle({action:"state",extra:"ignored"},tab,r)));
   assert.ok(await new Promise(r=>handle(push,tab,r)));
-  assert.ok(await new Promise(r=>handle({action:"summary"},{url:runtime.getURL("popup.html"),id:"test"},r)));
-  assert.deepEqual(calls,[{action:"state"},push,{action:"summary"}]);
+  assert.equal(handle({action:"summary"},{url:runtime.getURL("popup.html"),id:"test"},()=>{}),false);
+  assert.deepEqual(calls,[{action:"state"},push]);
 });

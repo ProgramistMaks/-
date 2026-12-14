@@ -1,7 +1,7 @@
 """Offline test of the Safari code, real Swift inbox and bundled diary in WebKit.
 No connection to SGO or any login. Browser messaging and app calls are local shims.
 """
-import json, os, shutil, subprocess, sys, tempfile
+import argparse, json, os, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 from host import native_test
 from look import wait_until
@@ -14,7 +14,27 @@ OUT.mkdir(exist_ok=True,parents=True)
 exe=ROOT/"build"/"TestInbox"
 exe.parent.mkdir(exist_ok=True)
 subprocess.run((["xcrun","swiftc"] if sys.platform=="darwin" else ["swiftc"])+["-swift-version","5","-warnings-as-errors","Shared/SafariInbox.swift","Tests/InboxChecks.swift","-o",str(exe)],cwd=ROOT,check=True)
+def use_archive(ipa,pages,plugin):
+    # Load only the production assets we expected, and require byte-for-byte
+    # agreement with this checkout before running any JS from the IPA.
+    from Tools.verify import validate
+    validate(ipa,widget=True,require_duo=True,safari=True)
+    total=0
+    with zipfile.ZipFile(ipa) as archive:
+        for directory,prefix in ((pages,"Web"),(plugin,"PlugIns/Safari.appex")):
+            for dest in directory.iterdir():
+                leaf="Payload/Takt.app/"+prefix+"/"+dest.name
+                if archive.getinfo(leaf).file_size!=dest.stat().st_size:
+                    raise ValueError("Unexpected size for "+leaf)
+                data=archive.read(leaf)
+                if data!=dest.read_bytes():raise ValueError("Source mismatch for "+leaf)
+                dest.write_bytes(data)
+                total+=1
+    print("PASS · "+str(total)+" web and extension resources from verified IPA",flush=True)
 def main():
+  parser=argparse.ArgumentParser()
+  parser.add_argument("--ipa",type=Path,help="Verify and run the installed web assets from an iPhone archive")
+  args=parser.parse_args()
   with tempfile.TemporaryDirectory(prefix="takt-safari-") as work,sync_playwright() as pw:
     path=Path(work)
     pages=path/"Web"
@@ -22,6 +42,7 @@ def main():
     plugin.mkdir()
     shutil.copytree(ROOT/"App"/"Web",pages)
     client(pages);extension(plugin)
+    if args.ipa:use_archive(args.ipa,pages,plugin)
     def swift(msg):
         proc=subprocess.run([exe,path],input=json.dumps(msg).encode(),capture_output=True,timeout=10)
         assert not proc.returncode, "Swift rejected a test page: "+proc.stderr.decode()[:150]
@@ -104,6 +125,35 @@ def main():
     assert scan()["status"]=="multiple"
     school.evaluate("()=>document.querySelector('.student-name').remove()")
     print("PASS · WebKit table and card reader, 10 visible items, no hidden or sign-in data",flush=True)
+    def sample(body):
+        school.evaluate("body=>{document.body.innerHTML=body}",body)
+        return scan()
+    weekly="""<h1>Расписание на неделю</h1>
+      <table><tr><th>Время</th><th>Пн, 14 декабря</th><th>Вт, 15 декабря</th></tr>
+      <tr><td>08:20 – 09:05</td><td>Английский язык<br>каб. 407</td><td>Русский язык</td></tr>
+      <tr><td>09:15 – 10:00</td><td>Физика</td><td>—</td></tr></table>"""
+    grid=sample(weekly)
+    assert len(grid["changes"])==3 and grid["changes"][0]["row"]["room"]=="407",grid
+    assert grid["changes"][1]["row"]["day"]=="2026-12-15"
+    marks=sample("""<h1>Оценки</h1><table><tr><th>Предмет</th><th>12.12.26</th><th>14.12.26</th><th>Средний балл</th></tr>
+      <tr><td>Физика</td><td>4 / 5</td><td>5×2</td><td>4,75</td></tr></table>""")
+    assert [a["row"]["value"] for a in marks["changes"]]==[4,5,5],marks
+    untimed="""<h1>Дневник</h1><table><tr><th>Дата</th><th>№</th><th>Предмет</th><th>Задания</th><th>Отметка</th></tr>
+      <tr><td rowspan="2">14.12</td><td>1</td><td>Труд</td><td>Принести картон</td><td>5</td></tr>
+      <tr><td>2</td><td>Чтение</td><td>Не задано</td><td>4</td></tr></table>"""
+    rows=sample(untimed)
+    assert [v["kind"] for v in rows["changes"]]==["tasks","grades","grades"] and rows["missed"]==2,rows
+    bells="""<table><caption>Расписание звонков</caption><tr><th>№ урока</th><th>Начало</th><th>Окончание</th></tr>
+      <tr><td>1</td><td>8:00</td><td>08:45</td></tr><tr><td>2</td><td>08:55</td><td>09:40</td></tr></table>"""
+    with_bells=sample(untimed+bells)
+    assert [v["row"]["from"] for v in with_bells["changes"] if v["kind"]=="lessons"]==["08:00","08:55"],with_bells
+    assert len(sample(untimed+bells+bells.replace("08:55","08:57"))["changes"])==3
+    assert sample(untimed.replace("14.12","31.11.26"))["changes"]==[]
+    assert sample(untimed.replace("Принести картон","Принести…"))["changes"][0]["kind"]=="grades"
+    no_date=sample("<h1>Дневник</h1><article><h3>Алгебра</h3><div>ДЗ: № 42</div></article>")
+    assert no_date["status"]=="unreadable"
+    sample(fixture)
+    print("PASS · weekly grids, weighted marks, row spans, missing or conflicting bell times, no invented dates",flush=True)
     # A local rendition of the browser runtime. Exercise the exact scripts with
     # only location.href replaced with the fixture label, without navigating.
     school.evaluate("""url=>{
@@ -126,9 +176,30 @@ def main():
     wait_until(app,"requests.some(m=>m.action==='sgoOpen')")
     assert mailbox()["status"]=="waiting"
     snap(app,"wait")
+    school.evaluate("window.dispatchEvent(new Event('pageshow'))")
     school.evaluate("document.querySelector('.room').textContent='202'")
     wait_until(school,"outbound.includes('push')");school.wait_for_timeout(140)
     assert mailbox()["pending"] and len(mailbox()["changes"])==10
+    popup=browser.new_page(viewport={"width":330,"height":330})
+    base(popup);popup.route("**/*",block)
+    popup.add_init_script("""window.reads=0;window.browser={runtime:{sendNativeMessage:async(id,m)=>{
+        if(m.action!=="summary")throw new Error("Unexpected popup request");
+        return ++reads===1?{status:"waiting"}:localMailbox(m);
+    }}}""")
+    popup.goto((plugin/"popup.html").as_uri())
+    wait_until(popup,"document.getElementById('tasks').textContent==='3'")
+    assert popup.locator("h1").inner_text()=="Записи готовы"
+    assert "Алгебра" not in popup.locator("body").inner_text()
+    assert popup.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert popup.evaluate("reads") == 2
+    snap(popup,"popup")
+    popup.emulate_media(color_scheme="dark");popup.set_viewport_size(dict(width=266,height=340))
+    assert popup.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    snap(popup,"popup-dark");popup.close()
+    school.evaluate("document.querySelector('nav').textContent='11:09:10'")
+    hits=school.evaluate("outbound.length")
+    school.wait_for_timeout(1600)
+    assert school.evaluate("outbound.length")==hits,"An unrelated timer triggered a rescan"
     resumed(app);app.wait_for_selector(".sgo-totals")
     assert layout(app)
     snap(app,"received")
@@ -178,6 +249,25 @@ def main():
     app.wait_for_timeout(140)
     assert not mailbox()["pending"] and saved(app)["lessons"][0]["room"]=="305"
     print("PASS · repeated page did not write, failed save kept queue, recovery completed",flush=True)
+    click(app,"dismiss")
+    click(app,"add");click(app,"new:tasks")
+    app.wait_for_selector("#editForm")
+    app.fill("#editForm [name=subject]","Геометрия")
+    app.fill("#editForm [name=text]","Личный черновик")
+    school.evaluate("document.querySelector('.room').textContent='309'")
+    wait_until(school,"outbound.filter(x=>x==='push').length>=5");school.wait_for_timeout(145)
+    app.evaluate("taktResume(false)");app.wait_for_timeout(245)
+    assert mailbox()["pending"] and app.input_value("#editForm [name=text]")=="Личный черновик"
+    app.locator("#editForm button[type=submit]").tap()
+    wait_until(app,"requests.filter(m=>m.action==='save').length>=5");app.wait_for_timeout(230)
+    stored=saved(app)
+    assert not mailbox()["pending"] and stored["lessons"][0]["room"]=="309"
+    assert len(stored["tasks"])==4 and stored["tasks"][-1]["text"]=="Личный черновик"
+    click(app,"settings");click(app,"backup");click(app,"export:json")
+    export=app.evaluate("JSON.parse(requests.filter(m=>m.action==='export').at(-1).text)")
+    assert "sourceIndex" not in export and len(export["grades"])==3
+    click(app,"back");click(app,"portal")
+    print("PASS · draft stays open, pending update waits for the edit, private index omitted from export",flush=True)
     click(app,"sgoDisable")
     assert mailbox()["status"]=="off"
     previous=school.evaluate("outbound.filter(x=>x==='push').length")

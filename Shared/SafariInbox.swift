@@ -175,8 +175,14 @@ struct SafariInbox {
         guard let action = input["action"] as? String else { throw Failure.invalid }
         if action == "summary" || action == "state" {
             return try locked {
-                guard let state = try load() else { return Self.off }
+                guard var state = try load() else { return Self.off }
                 if action == "summary" { return state.summary }
+                // A permitted top-level SGO tab has reached the extension.
+                // This is a site permission check, never proof of a login.
+                if state.status == "waiting" {
+                    state.status = "connected"
+                    try store(state)
+                }
                 return ["ticket":state.ticket]
             }
         }

@@ -105,10 +105,18 @@ final class SafariUITests: XCTestCase {
             shot("8-allow",safari)
             _=allowSample()
         }
-        pause(3.1)
-        shot("9-permission",safari)
-        if !sample.isHittable { _=tap(safari,["Done","Close","Готово","Закрыть"],limit:1) }
-        _=tap(safari,["Reload","Reload Page","Обновить"],limit:2)
+        // An iOS sheet leaves the sample's underlying accessibility nodes
+        // marked hittable. Dismiss it explicitly before testing a site tap.
+        pause(1.0)
+        let popup=label(safari,["Такт · СГО"])
+        var checkedPopup=false
+        if popup.exists {
+            checkedPopup=label(safari,["Записи готовы"]).waitForExistence(timeout:18)
+            shot("9-permission",safari)
+            _=tap(safari,["Done","Close","Готово","Закрыть"],limit:3)
+        }
+        if popup.exists { sample.tap();pause() }
+        guard !popup.exists else {failure("popup-dismiss",safari);return}
         pause(4.5)
         diary.activate()
         pause(2.4)
@@ -117,11 +125,19 @@ final class SafariUITests: XCTestCase {
         safari.activate()
         pause(1)
         guard tap(safari,["Исправить оценку"],limit:8) else {failure("correction",safari);return}
-        pause(4.5)
+        let changed=safari.staticTexts["5"].firstMatch
+        if !changed.waitForExistence(timeout:3) {
+            shot("tap-intercepted",safari)
+            _=tap(safari,["Исправить оценку"],limit:3)
+        }
+        guard changed.waitForExistence(timeout:5) && safari.buttons["Готово"].firstMatch.exists else {failure("mark-in-table",safari);return}
+        pause(5)
+        shot("11-changed-page",safari)
         diary.activate()
         pause(3.0)
-        shot("11-corrected",diary)
-        XCTAssertTrue(label(diary,["Дневник обновлён","Новых записей нет"]).exists)
+        shot("12-corrected",diary)
+        XCTAssertTrue(label(diary,["Дневник обновлён"]).waitForExistence(timeout:12))
+        print("TAKT_POPUP_READY",checkedPopup)
         print("TAKT_SAFARI_OK")
     }
 }

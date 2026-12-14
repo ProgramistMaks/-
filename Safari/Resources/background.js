@@ -11,11 +11,9 @@ function validSource(sender){
 }
 browser.runtime.onMessage.addListener((request,sender,reply)=>{
   if(sender.id&&sender.id!==browser.runtime.id)return false;
-  const popup=sender.url===browser.runtime.getURL("popup.html");
   if(!request||typeof request!=="object")return false;
   let outbound;
-  if(popup&&request.action==="summary")outbound={action:"summary"};
-  else if(!popup&&validSource(sender)){
+  if(validSource(sender)){
     if(request.action==="state")outbound={action:"state"};
     else if(request.action==="push"&&typeof request.ticket==="string"&&request.ticket.length===36&&
       Array.isArray(request.page?.changes)&&request.page.changes.length<=420){
