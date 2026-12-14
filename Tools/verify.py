@@ -42,9 +42,11 @@ def binary(data, widget, require_duo, with_widget=False):
     require(needed.issubset(libs), "Missing frameworks "+str(needed-libs))
     if not widget:
         require(b"https://www.gosuslugi.ru/school/schedule" in data, "Unexpected school portal")
-        require(all(key not in data for key in (b"Takt-smoke.json",b"TaktInspection",b"ocrFixture",b"pasteFixture",b"sizeFixture",b"sampleScreen",b"nativeChecks",b"Takt-Snapshot",b"Takt-positions",b"poseMode",b"poseReport",b"inspectOpening")), "Simulator channel in device binary")
+        require(all(key not in data for key in (b"Takt-smoke.json",b"TaktInspection",b"ocrFixture",b"pasteFixture",b"sizeFixture",b"sampleScreen",b"nativeChecks",b"Takt-Snapshot",b"Takt-positions",b"poseMode",b"poseReport",b"inspectOpening",b"schoolCopyFixture",b"TaktSample.csv",b"TaktScreen.png")), "Simulator channel in device binary")
         if require_duo:
             require("CoreGraphics" in libs, "Missing geometry framework")
+            require("UniformTypeIdentifiers" in libs and b"takeSchoolReturn:" in data and b"finishSchoolBrowser:" in data,
+                    "No school handoff or system document picker")
             require(b"TaktOpening" in data and b"acceptFirstFrame:" in data,"Missing native loading view")
             require("ImageIO" in libs and b"pasteItemProviders:" in data,"Missing screenshot or Paste support")
             require(b"reservedRegionsOfKind:" in data and b"divisionRegionKind" in data, "No reserved-region support")
@@ -77,6 +79,11 @@ def validate(archive, widget=False, require_duo=False):
         require(info["MinimumOSVersion"]==("16.2" if widget else "16.0") and "UILaunchScreen" in info, "Unsupported deployment settings")
         require(info["CFBundleURLTypes"][0]["CFBundleURLSchemes"]==["takt-school"], "Bad widget URL scheme")
         require("NSAppTransportSecurity" not in info and info["CADisableMinimumFrameDurationOnPhone"], "Unexpected app settings")
+        if require_duo:
+            require(info.get("CFBundleShortVersionString")=="1.1" and info.get("CFBundleVersion")=="2", "Wrong release")
+            types=info["CFBundleDocumentTypes"][0]
+            require(info["LSSupportsOpeningDocumentsInPlace"] is False and types["LSHandlerRank"]=="Alternate" and
+                    {"public.png","public.jpeg","public.plain-text","public.comma-separated-values-text","com.apple.ical.ics"}<=set(types["LSItemContentTypes"]),"Missing file imports")
         roles=info["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"]
         require(roles[0]["UISceneDelegateClassName"]=="TaktScene" and len(info["UISupportedInterfaceOrientations"])==4, "Scene not configured")
         privacy=plistlib.loads(read("PrivacyInfo.xcprivacy"))
@@ -98,6 +105,7 @@ def validate(archive, widget=False, require_duo=False):
         if widget:
             ext=plistlib.loads(read(extdir+"Info.plist"))
             require(info.get("NSSupportsLiveActivities") and ext.get("MinimumOSVersion")==info["MinimumOSVersion"],"Live Activities settings")
+            require(ext["CFBundleVersion"]==info["CFBundleVersion"] and ext["CFBundleShortVersionString"]==info["CFBundleShortVersionString"],"Version mismatch")
             require(ext["CFBundleIdentifier"]==info["CFBundleIdentifier"]+".now","Extension identifier mismatch")
             require(ext["TaktAppGroup"]==info["TaktAppGroup"] and ext["TaktAppGroup"].startswith("group."),"App Group mismatch")
             require(ext["NSExtension"]["NSExtensionPointIdentifier"]=="com.apple.widgetkit-extension","Wrong extension point")

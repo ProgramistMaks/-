@@ -20,7 +20,7 @@ final class FirstLaunchTests: XCTestCase {
 
         func find(_ title: String, includes: Bool = false) -> XCUIElement {
             // WKWebView exposes aria-pressed controls as switches on iOS.
-            let isSwitch = ["Активные","По предметам","По датам"].contains(title)
+            let isSwitch = ["Активные","По предметам","По датам","Буфер"].contains(title)
             let item: XCUIElement
             if isSwitch {
                 item = app.switches[title].firstMatch
@@ -53,10 +53,26 @@ final class FirstLaunchTests: XCTestCase {
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.1))
         shot("1-onboarding")
         press("Моя школа", includes: true)
-        _ = find("Войти через Госуслуги")
+        _ = find("Открыть «Мою школу»")
         shot("2-region")
-        // Stop at the public-service button. Never open or sign into a real account.
-        press("Перенести день", includes: true)
+        // A public HTTPS handoff on a blank simulator. Never interact with
+        // another app, submit an account, access its page or read the clipboard.
+        press("Буфер")
+        XCTAssertEqual(String(describing: find("Буфер").value ?? ""),"1")
+        press("Открыть «Мою школу»")
+        let leaveDeadline=Date(timeIntervalSinceNow: 35)
+        while app.state == .runningForeground && Date() < leaveDeadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        }
+        XCTAssertNotEqual(app.state,.runningForeground)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+        print("TAKT_LEFT_FOR_SCHOOL",app.state.rawValue)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground,timeout: 30))
+        XCTAssertTrue(app.staticTexts["Из «Моей школы»"].firstMatch.waitForExistence(timeout: 35))
+        shot("2b-return")
+        press("Отмена")
+        print("TAKT_RETURN_OPENED_PASTE")
         _ = find("Снимки дневника", includes: true)
         _ = find("Из буфера", includes: true)
         _ = find("Открыть таблицу", includes: true)

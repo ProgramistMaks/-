@@ -101,6 +101,8 @@ def exercise(test, bundle, expected_widget, with_hinge=False):
                 if expected_widget and attempt==1:
                     shots=list(report.parent.glob("Takt-Snapshot-*.png"))
                     if len(result.get("resizeChecks",[]))!=4:raise RuntimeError("Not all WKWebView size fixtures were verified")
+                    if result.get("handOff")!=[{"table":False,"count":2},{"table":True,"count":3}]:
+                        raise RuntimeError("The direct iOS image and table handoff did not reach review")
                     ocr=result.get("ocr") or {}
                     if ocr.get("simulated"):raise RuntimeError("Only real Vision results are accepted on the simulator")
                     if not ocr.get("success"):raise RuntimeError("Apple Vision did not read the synthetic Russian screen: "+repr(ocr))

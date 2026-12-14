@@ -11,6 +11,7 @@
 #import <ImageIO/ImageIO.h>
 #import <SafariServices/SafariServices.h>
 #import "SchoolPaste.h"
+#import "SchoolReturn.h"
 #import "Opening.h"
 #endif
 
@@ -105,13 +106,24 @@ extern void TaktReloadWidget(void);
 }
 @end
 #endif
-@interface TaktController:UIViewController<WKScriptMessageHandlerWithReply,WKNavigationDelegate,PHPickerViewControllerDelegate>
+@interface TaktController:UIViewController<WKScriptMessageHandlerWithReply,WKNavigationDelegate,PHPickerViewControllerDelegate
+#if !defined(TAKT_PORTABLE_BUILD)
+    ,SFSafariViewControllerDelegate,UIAdaptivePresentationControllerDelegate,UIDocumentPickerDelegate
+#endif
+    >
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) NSOperationQueue *fileIO;
 @property(nonatomic,strong) NSURL *startURL;
 @property(nonatomic,strong) UIView *cover;
 #if !defined(TAKT_PORTABLE_BUILD)
 @property(nonatomic,strong) TaktOpening *opening;
+@property(nonatomic,strong) SFSafariViewController *schoolBrowser;
+@property(nonatomic,strong) NSURL *schoolInbox;
+@property(nonatomic) BOOL schoolOutside;
+@property(nonatomic) BOOL returnReady;
+@property(nonatomic) NSUInteger tripNumber;
+- (void)sendSchoolReturn;
+- (void)openSchoolCopy:(NSURL *)copy;
 #endif
 @property(nonatomic,strong) LAContext *auth;
 @property(nonatomic,copy) Reply scanReply;
@@ -310,6 +322,9 @@ extern void TaktReloadWidget(void);
         [self.web evaluateJavaScript:NSProcessInfo.processInfo.isLowPowerModeEnabled?@"window.taktResume?.(true)":@"window.taktResume?.(false)" completionHandler:nil];
         [self updateGeometry];
         [self go:self.pendingRoute];
+#if !defined(TAKT_PORTABLE_BUILD)
+        [self sendSchoolReturn];
+#endif
     }
 }
 - (void)go:(NSString *)route{
@@ -324,6 +339,10 @@ extern void TaktReloadWidget(void);
     self.cover.hidden=NO;
 }
 - (void)suspend{
+#if !defined(TAKT_PORTABLE_BUILD)
+    // An interruption (Face ID, Control Centre, system picker) is not a trip.
+    if(self.schoolOutside && HasSchoolTrip()) self.returnReady=YES;
+#endif
     self.inBackground=YES;
     self.unlocked=NO;
     [self mask];
@@ -491,6 +510,112 @@ static NSString *RecognizeText(NSData *bytes){
     }];
 }
 #if !defined(TAKT_PORTABLE_BUILD)
+- (void)clearSchoolTrip {
+    self.tripNumber++;
+    self.schoolOutside=NO;
+    self.returnReady=NO;
+    ForgetSchoolTrip();
+}
+- (void)sendSchoolReturn {
+    if(!self.returnReady||self.inBackground||!self.unlocked||!self.web.URL||self.schoolBrowser)return;
+    if(self.presentedViewController||self.scanReply)return;
+    // The local page pulls a single-use ticket after its own state is ready.
+    // No attachment, URL or variable string is interpolated into JS.
+    [self.web evaluateJavaScript:@"window.taktSchoolReturn?.()" completionHandler:nil];
+}
+- (void)finishSchoolBrowser:(SFSafariViewController *)browser {
+    if(!browser||browser!=self.schoolBrowser)return;
+    self.schoolBrowser=nil;
+    self.returnReady=self.schoolInbox!=nil||HasSchoolTrip();
+    if(self.presentedViewController==browser){
+        if(browser.isBeingDismissed&&browser.transitionCoordinator){
+            [browser.transitionCoordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> c){
+                Main(^{[self sendSchoolReturn];});
+            }];
+        }else [browser dismissViewControllerAnimated:YES completion:^{[self sendSchoolReturn];}];
+    }else [self sendSchoolReturn];
+}
+- (void)safariViewControllerDidFinish:(SFSafariViewController *)controller {
+    [self finishSchoolBrowser:controller];
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)controller {
+    if(controller.presentedViewController==self.schoolBrowser)[self finishSchoolBrowser:self.schoolBrowser];
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if(self.schoolBrowser&&!self.presentedViewController&&self.schoolBrowser.presentingViewController==nil){
+        [self finishSchoolBrowser:self.schoolBrowser];
+    }else [self sendSchoolReturn];
+}
+- (void)openSchoolCopy:(NSURL *)copy {
+    // iOS supplies an app-private copy when opening in place is disabled.
+    // Only that copy can be consumed. Never open a path from another app or JS.
+    if(!SchoolInboxFile(copy))return;
+    if(self.schoolInbox&&![copy isEqual:self.schoolInbox]&&SchoolInboxFile(self.schoolInbox)){
+        [NSFileManager.defaultManager removeItemAtURL:self.schoolInbox error:NULL];
+    }
+    self.schoolInbox=copy;
+    ForgetSchoolTrip();
+    self.returnReady=YES;
+    [self sendSchoolReturn];
+}
+- (void)readSchoolCopy:(NSURL *)copy inbox:(BOOL)inbox reply:(Reply)reply {
+    [self.fileIO addOperationWithBlock:^{
+        @autoreleasepool {
+            NSString *ext=SchoolExtension(copy);
+            BOOL image=SchoolImageExtension(ext);
+            BOOL allowed=!inbox||SchoolInboxFile(copy);
+            NSData *bytes=allowed?ReadSchoolCopy(copy,image):nil;
+            if(allowed&&inbox)[NSFileManager.defaultManager removeItemAtURL:copy error:NULL];
+            NSString *value=image?RecognizeText(bytes):[bytes base64EncodedStringWithOptions:0];
+            NSString *type=image?@"image":([ext isEqual:@"ics"]?@"calendar":@"table");
+            Main(^{
+                if(!self.unlocked||self.inBackground){
+                    reply(nil,@"Открой дневник и выбери файл снова.");return;
+                }
+                if(!value.length){
+                    reply(nil,image?@"Не вижу текста на снимке. Выбери чёткое изображение до 24 МБ.":
+                          @"Не удалось прочитать файл. Выбери CSV, TSV, TXT или ICS до 2 МБ.");return;
+                }
+                reply(@{@"type":type,@"value":value},nil);
+            });
+        }
+    }];
+}
+- (void)takeSchoolReturn:(Reply)reply {
+    if(!self.returnReady||self.schoolBrowser||self.presentedViewController||self.inBackground){
+        reply(@{},nil);return;
+    }
+    self.returnReady=NO;
+    self.schoolOutside=NO;
+    self.tripNumber++;
+    NSString *mode=TakeSchoolTrip();
+    if(self.schoolInbox){
+        NSURL *copy=self.schoolInbox;self.schoolInbox=nil;
+        [self readSchoolCopy:copy inbox:YES reply:reply];return;
+    }
+    reply(mode.length?@{@"mode":mode}:@{},nil);
+}
+- (void)chooseSchoolFile:(Reply)reply {
+    if(self.scanReply||self.presentedViewController||self.inBackground){
+        reply(nil,@"Закрой открытое окно перед выбором файла.");return;
+    }
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:SchoolTextTypes() asCopy:YES];
+    picker.allowsMultipleSelection=NO;
+    picker.delegate=self;
+    self.scanReply=reply;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    Reply reply=self.scanReply;self.scanReply=nil;
+    if(reply)reply(@{},nil);
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    Reply reply=self.scanReply;self.scanReply=nil;
+    if(!reply)return;
+    if(!urls.firstObject){reply(@{},nil);return;}
+    [self readSchoolCopy:urls.firstObject inbox:NO reply:reply];
+}
 - (void)pasteSchool:(NSDictionary *)request reply:(Reply)reply {
     if(self.scanReply||self.presentedViewController||self.inBackground){
         reply(nil,@"Закрой открытое окно перед вставкой.");return;
@@ -575,6 +700,21 @@ static NSString *RecognizeText(NSData *bytes){
         return;
     }
 #if TAKT_WIDGET
+    if(Equal(action,@"schoolCopyFixture")){
+        // Create a synthetic Inbox copy on a new CI simulator only. Route it
+        // through the same confined importer used by an Open In… delivery.
+        NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        NSURL *box=[documents URLByAppendingPathComponent:@"Inbox" isDirectory:YES];
+        [NSFileManager.defaultManager createDirectoryAtURL:box withIntermediateDirectories:YES attributes:nil error:NULL];
+        BOOL table=[d[@"table"] boolValue];
+        NSURL *copy=[box URLByAppendingPathComponent:table?@"TaktSample.csv":@"TaktScreen.png"];
+        NSData *bytes=table?[@"Время;Предмет;ДЗ;Оценка;Вес\n08:30–09:15;Физика;Глава 2;5;2" dataUsingEncoding:NSUTF8StringEncoding]:[TaktInspection sampleScreen];
+        if(![bytes writeToURL:copy atomically:YES]||!SchoolInboxFile(copy)||SchoolInboxFile(DiaryURL())){
+            reply(nil,@"Failed to isolate the test copy");return;
+        }
+        [self openSchoolCopy:copy];
+        reply(@YES,nil);return;
+    }
     if(Equal(action,@"ocrFixture")){
         NSData *bytes=[TaktInspection sampleScreen];
         [self.fileIO addOperationWithBlock:^{
@@ -612,7 +752,13 @@ static NSString *RecognizeText(NSData *bytes){
 #else
                 BOOL bell=NO;
 #endif
-                reply(@{@"payload":text,@"lock":@(Locked()),@"widget":@(group),@"bell":@(bell),@"route":self.pendingRoute?:@"",@"lowPower":@(NSProcessInfo.processInfo.isLowPowerModeEnabled)},nil);
+                BOOL returned=NO;
+#if !defined(TAKT_PORTABLE_BUILD)
+                // A terminated process can be relaunched directly from the app switcher.
+                returned=!self.schoolBrowser&&(self.schoolInbox!=nil||HasSchoolTrip());
+                if(returned)self.returnReady=YES;
+#endif
+                reply(@{@"schoolReturn":@(returned),@"payload":text,@"lock":@(Locked()),@"widget":@(group),@"bell":@(bell),@"route":self.pendingRoute?:@"",@"lowPower":@(NSProcessInfo.processInfo.isLowPowerModeEnabled)},nil);
                 self.pendingRoute=nil;
             });
         }];
@@ -630,6 +776,11 @@ static NSString *RecognizeText(NSData *bytes){
             Main(^{
                 if(!ok){reply(nil,@"Не удалось удалить записи. Открой дневник и повтори попытку.");return;}
                 [NSUserDefaults.standardUserDefaults removeObjectForKey:LockKey];
+#if !defined(TAKT_PORTABLE_BUILD)
+                [self clearSchoolTrip];
+                if(SchoolInboxFile(self.schoolInbox))[fm removeItemAtURL:self.schoolInbox error:NULL];
+                self.schoolInbox=nil;
+#endif
                 SendReminders([NSArray array]);
                 [UNUserNotificationCenter.currentNotificationCenter removeAllDeliveredNotifications];
 #if TAKT_WIDGET
@@ -654,24 +805,52 @@ static NSString *RecognizeText(NSData *bytes){
         // This URL is fixed by the official student instructions. No injected web view, cookies or JS bridge.
         NSURL *url=[NSURL URLWithString:Portal];
         if(self.inBackground){reply(nil,@"Сначала открой дневник.");return;}
+#if !defined(TAKT_PORTABLE_BUILD)
+        if(self.presentedViewController||self.scanReply||self.schoolInbox){
+            reply(nil,@"Сначала закрой окно переноса.");return;
+        }
+        [self clearSchoolTrip];
+        NSUInteger trip=self.tripNumber;
+        StartSchoolTrip(d[@"mode"]);
+#endif
         if([d[@"external"] boolValue]||Locked()){
+#if !defined(TAKT_PORTABLE_BUILD)
+            self.schoolOutside=HasSchoolTrip();
+#endif
             // iOS verifies the official /school* app association before handing off.
             [UIApplication.sharedApplication openURL:url options:@{UIApplicationOpenURLOptionUniversalLinksOnly:@YES} completionHandler:^(BOOL success){
                 if(success){reply(@YES,nil);return;}
-                if(!self.unlocked||self.inBackground){reply(nil,@"Разблокируй дневник.");return;}
+#if !defined(TAKT_PORTABLE_BUILD)
+                if(self.tripNumber!=trip){reply(@NO,nil);return;}
+#endif
+                if(!self.unlocked||self.inBackground){
+#if !defined(TAKT_PORTABLE_BUILD)
+                    [self clearSchoolTrip];
+#endif
+                    reply(nil,@"Разблокируй дневник.");return;
+                }
                 // If the associated app is absent, allow the user's usual HTTPS handler.
                 [UIApplication.sharedApplication openURL:url options:[NSDictionary dictionary] completionHandler:^(BOOL opened){
+#if !defined(TAKT_PORTABLE_BUILD)
+                    if(!opened&&self.tripNumber==trip)[self clearSchoolTrip];
+#endif
                     ReplyBool(reply,opened,@"Не удалось открыть «Мою школу». Проверь доступ к сайту Госуслуг.");
                 }];
             }];
         }else if(!self.presentedViewController){
             SFSafariViewController *browser=[[SFSafariViewController alloc] initWithURL:url];
-            [self presentViewController:browser animated:YES completion:^{ reply(@YES,nil); }];
+#if !defined(TAKT_PORTABLE_BUILD)
+            self.schoolBrowser=browser;browser.delegate=self;
+            browser.presentationController.delegate=self;
+#endif
+            [self presentViewController:browser animated:YES completion:^{reply(@YES,nil);}];
         }else reply(nil,@"Закрой открытое окно и повтори вход.");
     }else if(Equal(action,@"lock"))[self changeLock:[d[@"enable"] boolValue] reply:reply];
     else if(Equal(action,@"export"))[self share:d reply:reply];
 #if !defined(TAKT_PORTABLE_BUILD)
     else if(Equal(action,@"pasteSchool"))[self pasteSchool:d reply:reply];
+    else if(Equal(action,@"takeSchoolReturn"))[self takeSchoolReturn:reply];
+    else if(Equal(action,@"schoolFile"))[self chooseSchoolFile:reply];
 #endif
     else if(Equal(action,@"scan"))[self scan:[d[@"batch"] boolValue] reply:reply];
     else if(Equal(action,@"allowNotifications")){
@@ -721,11 +900,17 @@ static NSString *RecognizeText(NSData *bytes){
     self.root=[TaktController new];delegate.root=self.root;
     NSString *route=options.notificationResponse.notification.request.content.userInfo[@"route"];
     self.root.pendingRoute=route?:WidgetRoute(options.URLContexts.anyObject.URL)?:delegate.pendingRoute;delegate.pendingRoute=nil;
+#if !defined(TAKT_PORTABLE_BUILD)
+    if(options.URLContexts.anyObject.URL.isFileURL)[self.root openSchoolCopy:options.URLContexts.anyObject.URL];
+#endif
     self.window=[[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController=self.root;
     [self.window makeKeyAndVisible];
 }
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts{
+#if !defined(TAKT_PORTABLE_BUILD)
+    if(contexts.anyObject.URL.isFileURL){[self.root openSchoolCopy:contexts.anyObject.URL];return;}
+#endif
     [self.root go:WidgetRoute(contexts.anyObject.URL)];
 }
 - (void)sceneDidBecomeActive:(UIScene *)scene{[self.root activate];}

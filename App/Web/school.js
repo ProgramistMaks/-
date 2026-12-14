@@ -69,6 +69,12 @@ const normalizeDate=(s,base,today)=>{
   const d=clean(s).replace(detailDate,"").replace(/^(?:дата\s*:\s*|(?:сегодня|вчера|завтра)[ ,·]+(?=\d))/iu,"");
   return parseDay(d,base,today)||parseDay(d.replace(/[, ]+(?:пн|вт|ср|чт|пт|сб|вс|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье)$/iu,""),base,today);
 };
+// Never turn authentication screens into editable study notes.
+function looksLikeSignIn(value){
+  const text=String(value||"").replace(/[\u00a0\u202f]/g," ").replace(/[\t ]+/g," ");
+  return /(?:^|\n)\s*(?:(?:введите|укажите|подтвердите)\s+(?:одноразовый\s+)?(?:код(?:\s+(?:из|для|подтверждения|доступа|входа)|\s*$)|пароль|логин)|пароль(?:\s*[:•*]|\s*$)|(?:код (?:подтверждения|для входа|из (?:смс|sms))|одноразовый (?:пароль|код)|восстановить пароль|забыли пароль|подтвердите вход|придумайте пароль|вход в госуслуги|паспортные данные|снилс(?:\s|:|$)))/imu.test(text)||
+    /https?:\/\/esia\.gosuslugi\.ru\//i.test(text);
+}
 function build(state,text,base,today=dayKey()){
   check(isDay(base)&&isDay(today),"Укажи день в расписании.");
   check(typeof text==="string"&&text.trim()&&text.length<=200000,"Вставь текст дневника до 200 000 символов.");
@@ -304,5 +310,5 @@ function decode(bytes){
   check(!text.includes("\0")&&!/^(?:PK\u0003|%PDF|<!doctype|<html|[\x00-\x08])/iu.test(text.trim()),"Сохрани таблицу как CSV или текст, затем выбери файл ещё раз.");
   return text.replace(/^\uFEFF/,"");
 }
-Object.assign(T,{reviewSchool:build,insertSchool:insert,decodeSchool:decode});
+Object.assign(T,{looksLikeSignIn,reviewSchool:build,insertSchool:insert,decodeSchool:decode});
 })(globalThis);

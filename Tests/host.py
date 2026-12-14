@@ -25,7 +25,20 @@ native_test="""
         if(msg.command==="start"&&payload!=="null")bell=payload;
         return bell?"running":"ready";
     }
-    case "export": case "allowNotifications": case "haptic": case "portal":
+    case "portal":window.pendingMode=msg.mode;return true;
+    case "takeSchoolReturn":{
+        const next=window.openedCopy||(window.pendingMode?{mode:window.pendingMode}:{});
+        window.openedCopy=null;window.pendingMode="";
+        return next;
+    }
+    case "schoolCopyFixture":{
+      const sample="Время;Предмет;ДЗ;Оценка;Вес\\n08:30–09:15;Физика;Глава 2;5;2";
+      window.openedCopy=msg.table?{type:"table",value:btoa(String.fromCharCode(...new TextEncoder().encode(sample)))}:
+        {type:"image",value:"Физика\\n08:30–09:15\\nКаб. 103\\nДомашнее задание\\nПовторить главу"};
+      window.taktSchoolReturn();return true;
+    }
+    case "schoolFile":return window.testFile||{};
+    case "export": case "allowNotifications": case "haptic":
     case "schedule":break;
     case "syncWidget":projection=msg.payload;break;
     case "ocrFixture":return {simulated:true,text:"Физика\\n08:30–09:15\\nКаб. 103\\nДомашнее задание\\nПовторить главу"};
