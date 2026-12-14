@@ -86,6 +86,8 @@
       $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
     }
     if(boot.widget&&!restarting){
+      const pasted=await send("pasteFixture",{accent:"#c9b9ff"});
+      require(pasted==="География\nДЗ: Карта","Native paste provider failed");
       ocr=await send("ocrFixture");
       if(ocr.text){
         const today=window.Takt.dayKey();

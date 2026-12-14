@@ -30,6 +30,7 @@ with sync_playwright() as pw:
     click("widgetSize:small");inspect("small")
     click("widgetSize:large");inspect("large")
     assert p.locator(".wg-column").count()==7
+    assert p.locator(".wg-column b").all_text_contents()==["7","6","0","0","7","6","5"]
     click("toggle:widgetTasks");inspect("homework")
     assert p.locator(".wg-task").count()==3
     assert "№ 214" not in p.locator(".wg-lower").inner_text()

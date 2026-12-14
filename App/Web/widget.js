@@ -167,6 +167,7 @@ function widgetMain(plan,view){
       view.week.forEach((d,i)=>{
         if(i)chart.addSpacer();
         const col=stack(chart,true),color=i===0?accent:white;
+        label(col,"  "+d.lessons,11,color,true);col.addSpacer(3);
         image(col,23,56,ctx=>{
           for(let j=0;j<8;j++){
             ctx.setFillColor(j<d.lessons?color:new Color("#282731"));

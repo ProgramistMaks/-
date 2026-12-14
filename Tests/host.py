@@ -14,6 +14,8 @@ native_test="""
    switch(action){
     case "load":return {payload:db,lock,widget:true,bell:true,lowPower:true,route:""};
     case "lock":return lock=msg.enable;
+    case "pasteFixture":return "География\\nДЗ: Карта";
+    case "pasteSchool":return "География\\nДЗ: Карта";
     case "scan":return "Чт\\n09:00 – 09:45\\nБиология\\nКаб. 115";
     case "save":db=payload;break;
     case "erase":db="";lock=false;bell=null;projection="";break;

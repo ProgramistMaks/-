@@ -39,6 +39,15 @@ with sync_playwright() as pw:
         assert "gosuslugi.ru" in p.locator(".portal-card").inner_text()
         assert "Волгоградская область" in p.locator(".portal-card").inner_text()
         click("school");shot("start")
+        p.evaluate("window.nextError='pasteSchool'")
+        click("schoolPaste");wait_until(p,"document.querySelector('.feedback').textContent.includes('Сбой')")
+        assert p.input_value("#schoolForm textarea")==""
+        click("schoolPaste")
+        assert p.input_value("#schoolForm textarea")=="География\nДЗ: Карта"
+        assert set(last("pasteSchool"))=={"action","accent"}
+        click("schoolPaste")
+        assert "— Следующий документ —" in p.input_value("#schoolForm textarea")
+        p.fill("#schoolForm textarea","")
         click("schoolScan");assert last("scan")["batch"]
         assert p.input_value("#schoolForm textarea")==card
         submit();shot("review")
@@ -51,7 +60,7 @@ with sync_playwright() as pw:
         click("selectAll")
         click("back");assert p.input_value("#schoolForm textarea")==card
         submit();p.evaluate("window.nextError='save'");submit()
-        p.wait_for_function("document.querySelector('.feedback').textContent.includes('Сбой')")
+        wait_until(p,"document.querySelector('.feedback').textContent.includes('Сбой')")
         assert p.locator("#review-records input").count()==5
         submit();p.wait_for_selector(".lesson")
         assert len(data()["lessons"])==2 and len(data()["tasks"])==2 and data()["grades"][0]["weight"]==2
@@ -63,7 +72,7 @@ with sync_playwright() as pw:
         with p.expect_file_chooser() as picker:click("schoolFile")
         csv="Дата;Предмет;ДЗ;Оценка\n14.12;Физика;§ 77;5\n14.12;Химия;стр. 4;4"
         picker.value.set_files({"name":"test.csv","mimeType":"text/csv","buffer":csv.encode("cp1251")})
-        p.wait_for_function("document.querySelector('#schoolForm textarea').value.includes('Физика')")
+        wait_until(p,"document.querySelector('#schoolForm textarea').value.includes('Физика')")
         submit()
         for w,h,fold in [(320,568,[0,0,0,0]),(890,626,[425,0,40,626]),(626,890,[0,420,626,50])]:
             p.set_viewport_size({"width":w,"height":h})

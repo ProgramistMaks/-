@@ -3,6 +3,15 @@ from pathlib import Path
 import os,sys
 OUT=Path(os.environ.get("TEST_OUTPUT_DIR","artifacts"));OUT.mkdir(exist_ok=True)
 URL=(Path(__file__).resolve().parents[1]/"App/Web/index.html").as_uri()
+def wait_until(page,expression,arg=None,timeout=8000):
+    """Poll from Python. WebKit enforces script-src 'self' on eval-based wait helpers."""
+    from time import monotonic
+    deadline=monotonic()+timeout/1000
+    while monotonic()<deadline:
+        if page.evaluate(expression,arg):return
+        page.wait_for_timeout(32)
+    raise AssertionError("Page did not reach expected state: "+expression[:125])
+
 seed="""()=>{
 const T=Takt,s=T.blank(),today=T.dayKey(),d=T.shift(today,1);
 s.profile.name="Марк";s.profile.group="9 Б";

@@ -623,7 +623,7 @@ function schoolView(p){
       <div class="school-badge">${I("privacy",16)} Только на этом устройстве</div>
       ${lead("Выбери расписание, задание или карточку оценки из «Моей школы». Подойдёт и таблица из «Сетевого города».")}
     </div>
-    <div class="box group">${native?rail("schoolScan","scan","Снимки дневника","До 7 снимков с датами и предметами"):""}
+    <div class="box group">${native?rail("schoolScan","scan","Снимки дневника","До 7 снимков с датами и предметами")+rail("schoolPaste","copy","Из буфера","Скопированный снимок или текст"):""}
       ${rail("schoolFile","folder","Открыть таблицу","CSV, TSV или текстовый файл")}</div>
     ${field("Для строк без даты",input("day",p.draft?.day||date,"","date","required"))}
     ${field("Текст из дневника",`<textarea name="text" rows="5" spellcheck="false" maxlength="200000" required placeholder="${E(example)}">${E(p.draft?.text||"")}</textarea>`)}
@@ -728,10 +728,10 @@ function widgetPreview(){
   const agenda=`<div class="wg-list">${view.agendaLabel?`<span class="wg-upcoming">${E(view.agendaLabel)}</span>`:""}${rows||`<div class="wg-free">${I("moon",24,"accent")}<b>Сегодня без уроков</b></div>`}</div>`;
   const week=`<div class="wg-task-head"><b>Уроки · ближайшие 7 дней</b><span>${view.week.reduce((n,d)=>n+d.lessons,0)}</span></div>
     <div class="wg-chart">${view.week.map(d=>`<div class="wg-column" aria-label="${d.label}, ${lessonCount(d.lessons)}">
-      ${Array.from({length:8},(_,i)=>`<i class="${8-i<=d.lessons?"lit":""}"></i>`).join("")}<small>${d.label}</small></div>`).join("")}</div>`;
+      <b>${d.lessons}</b>${Array.from({length:8},(_,i)=>`<i class="${8-i<=d.lessons?"lit":""}"></i>`).join("")}<small>${d.label}</small></div>`).join("")}</div>`;
   const large=widgetSize==="large"?`<div class="wg-lower">${view.following?`<div class="wg-next">${I("forward",15)}<span>${E(view.following)}</span></div>`:""}
     ${view.tasks?`<div class="wg-task-head"><b>Домашние задания</b><span>${view.totalTasks}</span>${I("chevron",14)}</div>
-      ${view.tasks.length?view.tasks.slice(0,3).map(t=>`<div class="wg-task">${t.star?I("star",12,"starred accent"):"<i></i>"}<b>${E(t.subject)}</b><small>${t.due}</small></div>`).join(""):`<span class="wg-foot">${I("checkCircle",16)} Всё сделано</span>`}`:
+      ${view.tasks.length?view.tasks.slice(0,3).map(t=>`<div class="wg-task">${t.star?I("star",12,"starred accent"):"<i></i>"}<b>${E(t.subject)}</b><small class="${t.day<=widgetDate?"wg-urgent":""}">${t.due}</small></div>`).join(""):`<span class="wg-foot">${I("checkCircle",16)} Всё сделано</span>`}`:
     week}</div>`:"";
   return `<div class="wg-card wg-${widgetSize}"><div class="wg-main">${hero}${widgetSize!=="small"?agenda:""}</div>${large}</div>`;
 }
@@ -1006,11 +1006,16 @@ async function route(action,element){
       const form=$("#schoolForm");
       pickFile(".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain",text=>appendSchoolText(form,text),true);return;
     }
+    case "schoolPaste":
     case "schoolScan":{
       const form=$("#schoolForm");
-      const button=form.querySelector("[data-action=schoolScan]");
+      const button=form.querySelector("[data-action="+key+"]");
+      if(form.querySelector(".scanning"))return;
       button.classList.add("scanning");button.setAttribute("aria-busy","true");
-      try {appendSchoolText(form,await call("scan",{batch:true}));}
+      try {
+        const raw=key==="schoolScan"?await call("scan",{batch:true}):await call("pasteSchool",{accent:T.accents[state.settings.accent]});
+        appendSchoolText(form,raw);
+      }
       finally {button.classList.remove("scanning");button.removeAttribute("aria-busy");}
       return;
     }

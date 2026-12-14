@@ -624,6 +624,9 @@ html:not([data-axis=""]) .page .group{padding:0 12px}
 .wg-task-head span,.wg-column:first-child,.wg-column:first-child small{color:var(--accent)}
 .wg-chart{gap:8px;justify-content:space-evenly;margin-top:3px}
 .wg-column{flex-direction:column;gap:3px}
+.wg-column b{font-size:12px;font-variant-numeric:tabular-nums;margin-bottom:2px}
+.wg-task small{padding:4px 8px;border-radius:20px;background:#ffffff13;font-weight:580;font-size:11px}
+.wg-task .wg-urgent{background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent)}
 .wg-column i{background:#ffffff17;width:5px;height:5px;border-radius:100%}
 .wg-column i.lit{background:currentColor}
 .wg-column small{font-weight:620;margin-top:2px}

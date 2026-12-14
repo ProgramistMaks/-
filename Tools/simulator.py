@@ -62,7 +62,7 @@ def temporary_device(model, identifier, runtime):
         sim("delete",udid,check=False,timeout=45)
 
 def wait_report(path):
-    until=time.monotonic()+100
+    until=time.monotonic()+175
     while time.monotonic()<until:
         if path.is_file():
             return json.loads(path.read_text())
@@ -83,15 +83,15 @@ def exercise(test, bundle, expected_widget, with_hinge=False):
     model, _, runtime = test
     key=model.replace(" ","-")+"-"+runtime.split(".")[-1]
     with temporary_device(*test) as device:
-        sim("install",device,APP)
-        container=Path(sim("get_app_container",device,bundle,"data"))
+        sim("install",device,APP,timeout=390)
+        container=Path(sim("get_app_container",device,bundle,"data",timeout=220))
         print("Installed",model,flush=True)
         report=container/"Library"/"Application Support"/"Takt-smoke.json"
         if report.exists():raise RuntimeError("Simulator was not empty")
         for attempt in (1,2):
             prefix=OUT/(key+"-run"+str(attempt))
             print("Cold start",model,attempt,flush=True)
-            sim("launch",device,bundle,timeout=100)
+            sim("launch",device,bundle,timeout=180)
             try:
                 result=wait_report(report)
                 print(model,result,flush=True)

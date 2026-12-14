@@ -42,7 +42,7 @@ def suite(pw,engine):
     fill("room","101");fill("from","10:10");fill("to","10:55");submit();saved()
     assert data()["lessons"][0]["room"]=="101";assert "Идёт" in p.locator('.lesson').inner_text()
     click("new:lessons");fill("subject","Химия");fill("from","10:30");fill("to","11:15");submit()
-    p.wait_for_function("document.querySelector('.feedback').textContent.length > 0")
+    wait_until(p,"document.querySelector('.feedback').textContent.length > 0")
     assert len(data()["lessons"])==1
     fill('from','11:05');fill('to','11:50');submit();saved()
     assert len(data()["lessons"])==2

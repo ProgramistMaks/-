@@ -78,7 +78,14 @@ struct DiaryView: View {
     private var soft: Color { ink.opacity(0.69) }
     private var span: ClosedRange<Date>? {
         guard let first = data.start, let end = data.end, first < end else { return nil }
+        #if TAKT_SNAPSHOT && targetEnvironment(simulator)
+        // The schedule fixture represents a chosen local time. Rebase both ends by
+        // the same amount so the native, wall-clock-driven views keep that interval.
+        let shift = Date().timeIntervalSince(entry.date)
+        return first.addingTimeInterval(shift)...end.addingTimeInterval(shift)
+        #else
         return first...end
+        #endif
     }
     @ViewBuilder private func timer(size: CGFloat) -> some View {
         if let span {
@@ -160,7 +167,7 @@ struct DiaryView: View {
                 Text(data.phase == .free ? "Сегодня без уроков" : "Твоё расписание")
                     .font(.subheadline.bold()).foregroundStyle(ink)
                 if let room = data.next?.room, !room.isEmpty {
-                    Text("Кабинет \(room)").font(.caption).foregroundStyle(soft)
+                    Text(roomName(room, capital: true)).font(.caption).foregroundStyle(soft)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -174,7 +181,7 @@ struct DiaryView: View {
         }
     }
     private var workload: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(data.week.count == 7 ? "Уроки · ближайшие 7 дней" : "Уроки · ближайшие дни")
                     .font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
@@ -188,6 +195,10 @@ struct DiaryView: View {
                     let selected = item.date == data.today
                     let color = selected ? accent : ink
                     VStack(spacing: 2) {
+                        Text(String(item.count))
+                            .font(.system(size: 12,weight: .bold, design: .rounded)).monospacedDigit()
+                            .foregroundStyle(selected ? accent : item.count == 0 ? ink.opacity(0.38) : ink)
+                            .padding(.bottom, 3)
                         ForEach(0..<8, id: \.self) { i in
                             Circle().fill(i < 8 - item.count ? ink.opacity(0.12) : color)
                                 .frame(width: 5, height: 5)
@@ -205,7 +216,7 @@ struct DiaryView: View {
     }
     private var large: some View {
         VStack(alignment: .leading, spacing: 11) {
-            medium.frame(maxHeight: 138)
+            medium.frame(maxHeight: data.following == nil ? 152 : 138)
             if let following = data.following {
                 Label(following, systemImage: "arrow.turn.down.right").lineLimit(1).minimumScaleFactor(0.74)
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
@@ -213,7 +224,7 @@ struct DiaryView: View {
             Rectangle().fill(ink.opacity(0.12)).frame(height: 1)
             if let homework = data.assignments {
                 Link(destination: URL(string: "takt-school://tasks")!) {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text("Домашние задания").font(.system(size: 15, weight: .bold))
                             Spacer()
@@ -230,7 +241,10 @@ struct DiaryView: View {
                                         .font(.caption2).foregroundStyle(accent).widgetAccentable()
                                     Text(assignment.subject).font(.subheadline.weight(.medium))
                                     Spacer(minLength: 5)
-                                    Text(data.due(assignment)).font(.caption).foregroundStyle(soft)
+                                    Text(data.due(assignment))
+                                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(assignment.day <= data.today ? accent : soft)
+                                        .padding(.horizontal, 8).padding(.vertical, 4)
+                                        .background(Capsule().fill((assignment.day <= data.today ? accent : ink).opacity(0.09)))
                                 }
                                 .lineLimit(1).minimumScaleFactor(0.75)
                             }

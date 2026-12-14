@@ -30,7 +30,7 @@ with sync_playwright() as pw:
         click("setup");p.fill("[name=name]","Тест")
         p.evaluate("window.nextError='save'")
         submit()
-        p.wait_for_function("document.querySelector('.feedback').textContent.includes('Сбой')")
+        wait_until(p,"document.querySelector('.feedback').textContent.includes('Сбой')")
         assert p.input_value("[name=name]")=="Тест"
         submit();p.wait_for_selector(".home-head")
         assert appdata()["profile"]["name"]=="Тест"

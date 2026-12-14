@@ -80,7 +80,7 @@ with sync_playwright() as pw:
  for fold,off in [([426,0,38,626],105),([413,0,64,626],74),([0,0,0,0],90)]:
     g=dict(w=890,h=626,side=1,safe=[8,6,14,5],bar=[off,8],fold=fold)
     p.evaluate("g=>window.taktGeometry(g)",g)
-    p.wait_for_function("""g=>{
+    wait_until(p,"""g=>{
       const root=document.documentElement, s=getComputedStyle(root);
       return root.classList.contains('folded')===!!g.fold[2] &&
         (!g.fold[2]||parseFloat(s.getPropertyValue('--mx'))>=g.fold[0]+g.fold[2]) &&
@@ -109,7 +109,7 @@ with sync_playwright() as pw:
  click("tab:home")
  for scale in [200,300,200]:
     p.evaluate("s=>window.taktGeometry({w:393,h:852,safe:[59,0,34,0],scale100:s})",scale)
-    p.wait_for_function("s=>{const c=document.querySelector('.dots-clock');return Math.abs(c.width-c.clientWidth*s/100)<1.1}",arg=scale)
+    wait_until(p,"s=>{const c=document.querySelector('.dots-clock');return Math.abs(c.width-c.clientWidth*s/100)<1.1}",arg=scale)
     audit("scale-"+str(scale))
  print("Duo results",errors,flush=True)
  b.close()

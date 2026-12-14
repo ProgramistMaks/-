@@ -46,7 +46,7 @@ with sync_playwright() as pw:
         assert len(json.loads(latest("syncWidget")["payload"])["days"])==35
         p.evaluate("window.pauseAction='syncWidget'")
         click("toggle:widgetTasks")
-        p.wait_for_function("typeof window.resumeAction==='function'")
+        wait_until(p,"typeof window.resumeAction==='function'")
         assert json.loads(latest("syncWidget")["payload"])["totalTasks"]==5
         click("toggle:widget")
         p.evaluate("taktResume(false);taktResume(true)")

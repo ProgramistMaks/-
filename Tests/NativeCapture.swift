@@ -86,9 +86,37 @@ final class TaktInspection: NSObject {
                     .background { view.backdrop }
                     .clipShape(RoundedRectangle(cornerRadius: lock ? 0 : 24, style: .continuous))
                     .environment(\.colorScheme, .dark).environment(\.locale, Locale(identifier: "ru_RU"))
-                let renderer = ImageRenderer(content: surface)
-                renderer.scale = 2
-                guard let image = renderer.uiImage, let data = image.pngData(), data.count > 150 else {
+                // Capture an attached hosting controller. ImageRenderer draws placeholders
+                // for UIKit-backed controls such as a timer-bound linear ProgressView.
+                guard let host = UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene})
+                        .flatMap({$0.windows}).first(where: {$0.isKeyWindow})?.rootViewController else {
+                    return ["projection":correct,"renders":pictures,"error":"No live scene"]
+                }
+                let controller=UIHostingController(rootView: surface)
+                let bounds=CGRect(x:0,y:0,width:width,height:height)
+                let placement=CGRect(x:8,y:92,width:width,height:height)
+                let format=UIGraphicsImageRendererFormat()
+                format.opaque=false
+                format.scale=2
+                let renderer=UIGraphicsImageRenderer(bounds:bounds,format:format)
+                var complete=false
+                var data=Data()
+                UIView.performWithoutAnimation {
+                    host.addChild(controller)
+                    controller.view.backgroundColor = .clear
+                    controller.view.frame=placement
+                    host.view.addSubview(controller.view)
+                    controller.didMove(toParent:host)
+                    controller.view.setNeedsLayout()
+                    controller.view.layoutIfNeeded()
+                    data=renderer.pngData { _ in
+                        complete=controller.view.drawHierarchy(in:bounds,afterScreenUpdates:true)
+                    }
+                    controller.willMove(toParent:nil)
+                    controller.view.removeFromSuperview()
+                    controller.removeFromParent()
+                }
+                guard complete, data.count > 150 else {
                     return ["projection":correct,"renders":pictures,"error":"Missing image "+key]
                 }
                 try data.write(to:folder.appendingPathComponent("Takt-Snapshot-"+key+".png"), options:.atomic)

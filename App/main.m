@@ -9,6 +9,7 @@
 #import <PhotosUI/PhotosUI.h>
 #import <Vision/Vision.h>
 #import <SafariServices/SafariServices.h>
+#import "SchoolPaste.h"
 #endif
 
 typedef void (^Reply)(id, NSString *);
@@ -350,7 +351,7 @@ static NSString *RecognizeText(NSData *bytes){
     }
     return [lines componentsJoinedByString:@"\n"];
 }
-- (void)readScreens:(NSArray<PHPickerResult *> *)results at:(NSUInteger)i pages:(NSMutableArray *)pages{
+- (void)readScreens:(NSArray<NSItemProvider *> *)results at:(NSUInteger)i pages:(NSMutableArray *)pages{
     Reply reply=self.scanReply;
     if(!reply)return;
     if(!self.unlocked||self.inBackground){
@@ -364,7 +365,27 @@ static NSString *RecognizeText(NSData *bytes){
         return;
     }
     // Read one selected image at a time. Never persist the original screenshot.
-    NSItemProvider *provider=results[i].itemProvider;
+    NSItemProvider *provider=results[i];
+#if !defined(TAKT_PORTABLE_BUILD)
+    if(![provider hasItemConformingToTypeIdentifier:@"public.image"]){
+        if(![provider canLoadObjectOfClass:NSString.class]){
+            self.scanReply=nil;reply(nil,@"Скопируй снимок или текст из дневника.");return;
+        }
+        [provider loadObjectOfClass:NSString.class completionHandler:^(id<NSItemProviderReading> value,NSError *error){
+            Main(^{
+                NSString *text=[(id)value isKindOfClass:NSString.class]?(NSString *)value:nil;
+                if(!text.length||text.length>200000){
+                    self.scanReply=nil;
+                    reply(nil,@"Вставь фрагмент до 200 000 символов.");
+                    return;
+                }
+                [pages addObject:text];
+                [self readScreens:results at:i+1 pages:pages];
+            });
+        }];
+        return;
+    }
+#endif
     [provider loadDataRepresentationForTypeIdentifier:@"public.image" completionHandler:^(NSData *bytes,NSError *error){
         @autoreleasepool {
             NSString *text=RecognizeText(bytes);
@@ -382,9 +403,50 @@ static NSString *RecognizeText(NSData *bytes){
 }
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results{
     [picker dismissViewControllerAnimated:YES completion:^{
-        [self readScreens:results at:0 pages:[NSMutableArray array]];
+        NSMutableArray *items=[NSMutableArray array];
+        for(NSUInteger i=0;i<results.count;i++)[items addObject:results[i].itemProvider];
+        [self readScreens:items at:0 pages:[NSMutableArray array]];
     }];
 }
+#if !defined(TAKT_PORTABLE_BUILD)
+- (void)pasteSchool:(NSDictionary *)request reply:(Reply)reply {
+    if(self.scanReply||self.presentedViewController||self.inBackground){
+        reply(nil,@"Закрой открытое окно перед вставкой.");return;
+    }
+    TaktSchoolPaste *panel=[TaktSchoolPaste new];
+    NSString *hex=request[@"accent"];
+    if(IsString(hex)&&hex.length==7&&[hex hasPrefix:@"#"]){
+        NSScanner *scanner=[NSScanner scannerWithString:[hex substringFromIndex:1]];
+        unsigned rgb=0;
+        if([scanner scanHexInt:&rgb]&&scanner.isAtEnd){
+            panel.accent=[UIColor colorWithRed:(rgb>>16)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];
+        }
+    }
+    self.scanReply=reply;
+    __weak TaktController *owner=self;
+    panel.completion=^(NSArray<NSItemProvider *> *providers, NSString *error){
+        TaktController *root=owner;
+        if(!root)return;
+        if(error||!providers.count){
+            root.scanReply=nil;reply(error?nil:@"",error);return;
+        }
+        [root readScreens:providers at:0 pages:[NSMutableArray array]];
+    };
+    panel.modalPresentationStyle=UIModalPresentationPageSheet;
+    UISheetPresentationController *sheet=panel.sheetPresentationController;
+    sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
+    sheet.prefersGrabberVisible=YES;sheet.preferredCornerRadius=28;sheet.delegate=panel;
+    [self presentViewController:panel animated:YES completion:^{
+#if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
+        if(Equal(request[@"action"],@"pasteFixture")){
+            // Exercise the real paste target and asynchronous NSItemProvider without a system clipboard read.
+            NSItemProvider *provider=[[NSItemProvider alloc] initWithObject:@"География\nДЗ: Карта"];
+            [panel pasteItemProviders:@[provider]];
+        }
+#endif
+    }];
+}
+#endif
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(Reply)reply{
     NSDictionary *d=message.body;
     if(!self.unlocked||!message.frameInfo.isMainFrame||![d isKindOfClass:NSDictionary.class]||
@@ -394,6 +456,7 @@ static NSString *RecognizeText(NSData *bytes){
     NSString *action=d[@"action"];
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
     // Compiled exclusively into the disposable, isolated CI simulator.
+    if(Equal(action,@"pasteFixture")){[self pasteSchool:d reply:reply];return;}
     if(Equal(action,@"poseMode")){
         reply(@([NSProcessInfo.processInfo.arguments containsObject:@"-TaktPositions"]),nil);
         return;
@@ -504,6 +567,9 @@ static NSString *RecognizeText(NSData *bytes){
         }else reply(nil,@"Закрой открытое окно и повтори вход.");
     }else if(Equal(action,@"lock"))[self changeLock:[d[@"enable"] boolValue] reply:reply];
     else if(Equal(action,@"export"))[self share:d reply:reply];
+#if !defined(TAKT_PORTABLE_BUILD)
+    else if(Equal(action,@"pasteSchool"))[self pasteSchool:d reply:reply];
+#endif
     else if(Equal(action,@"scan"))[self scan:[d[@"batch"] boolValue] reply:reply];
     else if(Equal(action,@"allowNotifications")){
         [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert|UNAuthorizationOptionSound completionHandler:^(BOOL granted,NSError *error){
