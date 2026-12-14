@@ -2,6 +2,7 @@
 No connection to SGO or any login. Browser messaging and app calls are local shims.
 """
 import argparse, json, os, shutil, subprocess, sys, tempfile, zipfile
+from datetime import date,timedelta
 from pathlib import Path
 from host import native_test
 from look import wait_until
@@ -155,6 +156,8 @@ def main():
     assert not any(v["kind"]=="tasks" for v in sample(untimed.replace("Принести картон","Принести…"))["changes"])
     no_date=sample("<h1>Дневник</h1><article><h3>Алгебра</h3><div>ДЗ: № 42</div></article>")
     assert no_date["status"]=="undated"
+    # A placeholder beginning with a heading label is not a class.
+    assert not sample("<h2>14 декабря 2026</h2><article><h3>Предмет 1</h3><div>ДЗ: № 42</div></article>")["changes"]
     assert sample("<h2>Дневник</h2>")["status"]=="layout"
     mobile=sample("""<h1>Дневник</h1><h2>14 декабря 2026</h2><dl>
         <dt>№ урока</dt><dd>3-й урок</dd><dt>Предмет</dt><dd>Русский язык</dd>
@@ -165,11 +168,11 @@ def main():
     # A local rendition of the browser runtime. Exercise the exact scripts with
     # only location.href replaced with the fixture label, without navigating.
     school.evaluate("""url=>{
-       window.fixtureURL=url;window.outbound=[];
+       window.fixtureURL=url;window.outbound=[];window.answered=[];
        window.browser={runtime:{id:"example",getURL:leaf=>"safari-web-extension://example/"+leaf,
          sendNativeMessage:async(id,m)=>{
              if(m.action==="state"&&window.failOnce){window.failOnce=false;outbound.push("interrupted");throw Error("local interruption");}
-             outbound.push(m.action);return localMailbox(m)},
+             outbound.push(m.action);const response=await localMailbox(m);answered.push(m.action);return response},
          onMessage:{addListener:fn=>{window.onRequest=fn}},
          sendMessage:msg=>new Promise(resolve=>{if(!window.onRequest(msg,{id:"example",url,tab:{incognito:false},frameId:0},resolve))resolve(null)})}};
     }""",url)
@@ -325,6 +328,52 @@ def main():
     assert not app.locator("[data-action^='slot:']").count()
     snap(app,"with-bells")
     print("PASS · numbered periods without times, lesson detail, automatic upgrade when bell times appear",flush=True)
+    # Read two independent weeks before reopening the diary, including an
+    # asynchronous correction in the first week. Exercise the same scripts
+    # and real queue used above, without sending even a local network request.
+    def week(first):
+        names=["Алгебра","Музыка","Химия","География","Литература","Биология","Английский язык"]
+        days=[]
+        for offset in range(5):
+            day=(first+timedelta(days=offset)).strftime("%d.%m.%Y")
+            cells=[]
+            for index in range(7):
+                start=8+index
+                cells.append(f"<tr><td>{index+1}</td><td>{start}:05–{start}:50</td>"
+                    f"<td>{names[index]}</td><td>Домашняя работа {index+1}</td><td>4</td></tr>")
+            days.append(f"<h2>{day}</h2><table><tr><th>№ урока</th><th>Время</th>"
+                "<th>Предмет</th><th>ДЗ</th><th>Оценка</th></tr>"+"".join(cells)+"</table>")
+        return "<h1>Дневник</h1>"+"".join(days)
+    def mutate(body):
+        before=school.evaluate("outbound.filter(x=>x==='push').length")
+        school.evaluate("body=>{document.body.innerHTML=body}",body)
+        # Wait for the native response so the test cannot outrun a slow disk.
+        wait_until(school,"answered.filter(x=>x==='push').length>"+str(before))
+    a=week(date(2026,11,30));b=week(date(2026,12,7))
+    mutate(a);mutate(b)
+    mutate(a.replace("<td>4</td>","<td>5</td>",1))
+    pending=mailbox()
+    assert pending["pending"] and len(pending["changes"])==210,len(pending.get("changes",[]))
+    app.evaluate("taktResume(false)")
+    wait_until(app,"requests.filter(m=>m.command==='ack').length===3")
+    app.wait_for_timeout(240)
+    included=saved(app)
+    assert [len(included[k]) for k in ("lessons","tasks","grades")]==[72,71,72]
+    corrected=[g["value"] for g in included["grades"] if g["subject"]=="Алгебра" and g["day"]=="2026-11-30"]
+    assert corrected==[5] and not mailbox()["pending"]
+    mutate("<h2>Дневник</h2><p>Нет занятий</p>")
+    assert mailbox()["status"]=="layout" and not mailbox()["pending"]
+    app.evaluate("taktResume(false)");app.wait_for_timeout(220)
+    click(app,"settings");click(app,"portal")
+    assert app.locator(".sgo-head h3").inner_text()=="Не вижу строк дневника"
+    assert saved(app)==included
+    mutate("<p class='student-name'>Другой учебный профиль</p>"+b.replace("Алгебра","Математика"))
+    assert mailbox()["status"]=="mismatch" and not mailbox()["pending"]
+    app.evaluate("taktResume(false)")
+    wait_until(app,"document.querySelector('.sgo-head h3').textContent==='Профиль изменился'")
+    assert saved(app)==included and "Другой учебный профиль" not in app.locator("body").inner_text()
+    print("PASS · changed visible learner did not overwrite the connected diary",flush=True)
+    print("PASS · two weeks in one queue, 210 records without duplicates, early grade corrected, empty page kept the diary",flush=True)
     assert not errors,errors
     browser.close()
     print("PASS · disconnect, 402 / 466 / 951 layouts, all network requests blocked",flush=True)

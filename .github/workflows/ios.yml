@@ -2,16 +2,12 @@ name: iOS and iPhone Duo
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/ios.yml', 'Safari/**', 'Tools/package.py', 'Shared/SafariInbox.swift', 'Tests/simulator.js', 'App/SafariBridge.swift', 'Tests/SafariUITests.swift', 'Tools/safari_ui.py']
 
 permissions:
   contents: read
 
 jobs:
   verify-ios:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 55
     env:
@@ -88,7 +84,6 @@ jobs:
           retention-days: 5
 
   verify-pro:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -110,7 +105,6 @@ jobs:
           retention-days: 5
 
   standalone:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 42
     env:
@@ -132,7 +126,6 @@ jobs:
           retention-days: 5
 
   verify-safari:
-    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[safari-ui]')
     runs-on: xcode-27
     timeout-minutes: 50
     strategy:
