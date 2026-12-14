@@ -41,7 +41,7 @@ struct InboxChecks {
             let page:Object=["learner":learner,"changes":rows,"missed":0,"status":"ready"]
             return try box.handle(["action":"push","ticket":grant,"page":page], profile:source)
         }
-        for bad in [ ["value":6], ["weight":11], ["day":"2026-02-29"], ["text":"unexpected"], ["subject":""] ] as [Object] {
+        for bad in [ ["value":6], ["period":1], ["weight":11], ["day":"2026-02-29"], ["text":"unexpected"], ["subject":""] ] as [Object] {
             var damaged=item
             damaged["row"]=original.merging(bad){_,v in v}
             invalid {_ = try push([damaged],scope,profile,ticket)}
@@ -69,6 +69,15 @@ struct InboxChecks {
         let revision=stored["revision"] as! String
         _ = try box.app("ack",revision)
         try verify(box.app("read")["changes"] == nil,"Cleared queue")
+        let numbered: Object = ["kind":"lessons","key":String(repeating:"9",count:64),"row":["subject":"Физика","day":"2026-12-14","period":2]]
+        try verify(push([numbered],scope,profile,ticket)["accepted"] as? Bool == true,"Numbered lesson")
+        for invalidNumber in [-1,0,16] {
+            var bad=numbered
+            bad["row"]=["subject":"Физика","day":"2026-12-14","period":invalidNumber]
+            invalid {_ = try push([bad],scope,profile,ticket)}
+        }
+        let clear = try box.app("read")["revision"] as! String
+        _ = try box.app("ack",clear)
         // Concurrent submissions to the same group must not lose distinct items.
         DispatchQueue.concurrentPerform(iterations:24) { i in
             var unique=task

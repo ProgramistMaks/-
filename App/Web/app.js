@@ -181,6 +181,15 @@ function ring(value,text,size=58){
 }
 function summary(s){
   const {mode,lesson:l,index,list,next,seconds,progress}=s;
+  if(!l&&state.periods?.length){
+    const today=T.dayPeriods(state,s.today,list);
+    const day=today.length?s.today:T.nextSchoolDay(state,s.today);
+    const missing=today.length?today:day?T.dayPeriods(state,day):[];
+    if(missing.length&&(!next||day<next.day||day===s.today)){
+      const line=missing.slice(0,3).map(r=>r.subject).join(", ")+(missing.length>3?"…":"");
+      return B("jump:"+day,`<span class="mini-plate">${I("lessons",24)}</span><span class="grow"><b>${E(labelDate(day))} · ${lessonCount(T.schoolCount(state,day))}</b><small>Без времени · ${E(line)}</small></span>${I("chevron",17,"muted")}`,"box row start-card");
+    }
+  }
   if(mode==="empty")return B("addSchedule",`<span class="mini-plate">${I("lessons",24)}</span><span class="grow"><b>Составить расписание</b><small>Добавь уроки или перенеси из «Моей школы»</small></span>${I("plus")}`,"box row start-card");
   if(mode==="done"||mode==="free"){
     const title=mode==="done"?"Уроки окончены":"Сегодня без уроков";
@@ -210,7 +219,7 @@ function droplets(){
 }
 function weekChart(){
   const base=monday(dayKey());
-  const days=Array.from({length:7},(_,i)=>shift(base,i)),counts=days.map(d=>dayLessons(state,d).length);
+  const days=Array.from({length:7},(_,i)=>shift(base,i)),counts=days.map(d=>T.schoolCount(state,d));
   return `<section class="section">${cap("Уроков на неделе",`<span class="muted text-sm">${counts.reduce((a,b)=>a+b,0)}</span>`)}
   <div class="box week-graph">${days.map((d,i)=>B("jump:"+d,`<span class="graph-dots">${Array.from({length:Math.min(counts[i],9)},()=>"<i></i>").join("")}</span><b>${weekdays[i]}</b>`,d===dayKey()?"on":"",weekdays[i]+", "+lessonCount(counts[i]))).join("")}</div></section>`;
 }
@@ -277,6 +286,7 @@ function tasksPage(){
 }
 function lessonsPage(){
   const base=monday(date),w=week(date),rows=dayLessons(state,date),now=current(state);
+  const untimed=T.dayPeriods(state,date,rows),total=rows.length+untimed.length;
   const title=monthDay(base,true)+" – "+monthDay(shift(base,6),true);
   const holiday=state.holidays.includes(date);
   const plans=new Map();
@@ -290,10 +300,10 @@ function lessonsPage(){
       ${C("week:1","chevron","Следующая неделя","bare")}</div>
     <div class="day-row">${Array.from({length:7},(_,i)=>{
       const key=shift(base,i),chosen=key===date;
-      return B("jump:"+key,`<span>${weekdays[i]}</span><b>${Number(key.slice(-2))}</b><i class="${key===now.today?"today":dayLessons(state,key).length?"busy":""}"></i>`,chosen?"on":"",upper(fullDays[i])+", "+monthDay(key),`aria-pressed="${chosen}"`);
+      return B("jump:"+key,`<span>${weekdays[i]}</span><b>${Number(key.slice(-2))}</b><i class="${key===now.today?"today":T.schoolCount(state,key)?"busy":""}"></i>`,chosen?"on":"",upper(fullDays[i])+", "+monthDay(key),`aria-pressed="${chosen}"`);
     }).join("")}</div>
-    ${cap(`${labelDate(date)} · ${holiday?"Выходной":lessonCount(rows.length)}`,date!==now.today?B("today","Сегодня","text-link"):B("dayMenu","Изменить "+I("sliders",15),"text-link"))}
-    ${rows.length?`<div class="lesson-list">${rows.map((l,i)=>{
+    ${cap(`${labelDate(date)} · ${holiday&&!total?"Выходной":lessonCount(total)}`,date!==now.today?B("today","Сегодня","text-link"):B("dayMenu","Изменить "+I("sliders",15),"text-link"))}
+    ${total?`<div class="lesson-list">${rows.map((l,i)=>{
       const live=now.mode==="class"&&date===now.today&&now.lesson.id===l.id;
       const gap=i>0?minutes(l.from)-minutes(rows[i-1].to):0;
       const count=plans.get(norm(l.subject))||0;
@@ -302,9 +312,14 @@ function lessonsPage(){
         <span class="grow"><b>${i+1}. ${E(l.subject)}</b>
         <small>${[l.room&&E(T.roomName(l.room,true)),E(l.teacher),l.repeat==="once"&&"Разовый урок"].filter(Boolean).join(" · ")||E(T.repeats[l.repeat])}</small></span>
         ${live?pill("Идёт","dark"):count?pill("ДЗ "+count):I("chevron",17,"muted")}`,"lesson box row "+(live?"live-now":""))}`;
-    }).join("")}</div>`:empty(holiday?"moon":"lessons",holiday?"В расписании выходной":"Здесь пока нет уроков",holiday?"Обычные занятия на этот день скрыты.":(state.lessons.length?"Добавь занятие на выбранную дату.":"Перенеси расписание из файла или добавь первый урок."),holiday?"holiday":"addSchedule",holiday?"Вернуть уроки":"Добавить уроки")}
-    ${rows.length?btn("new:lessons","Добавить урок","plus","secondary"):""}
-    ${state.lessons.length||rows.length?btn("dayMenu","Настроить день","sliders","quiet"):btn("import:lessons","Перенести расписание","download","quiet")}
+    }).join("")}${untimed.length?`<div class="gap">${I("lessons",14)} СГО · Без времени звонков</div>${untimed.map(l=>{
+      const count=plans.get(norm(l.subject))||0;
+      return B("slot:"+l.period,`<span class="times"><b>№ ${l.period}</b></span><i class="vline"></i>
+        <span class="grow"><b>${E(l.subject)}</b><small>${l.room?E(T.roomName(l.room,true)):"Время не указано"}</small></span>
+        ${count?pill("ДЗ "+count):I("chevron",17,"muted")}`,"lesson box row",`Урок ${l.period}, ${l.subject}, время не указано`);
+    }).join("")}`:""}</div>`:empty(holiday?"moon":"lessons",holiday?"В расписании выходной":"Здесь пока нет уроков",holiday?"Обычные занятия на этот день скрыты.":(state.lessons.length?"Добавь занятие на выбранную дату.":"Перенеси расписание из файла или добавь первый урок."),holiday?"holiday":"addSchedule",holiday?"Вернуть уроки":"Добавить уроки")}
+    ${total?btn("new:lessons","Добавить урок","plus","secondary"):""}
+    ${state.lessons.length||total?btn("dayMenu","Настроить день","sliders","quiet"):btn("import:lessons","Перенести расписание","download","quiet")}
   </div>`;
 }
 function matchingGrades(){
@@ -405,7 +420,7 @@ function render(animate=false,top=false){
     const day=shift(date,step);
     if(!isDay(day))return false;
     haptic();navigate("lessons",day);
-    $("#announce").textContent=labelDate(day)+", "+lessonCount(dayLessons(state,day).length);
+    $("#announce").textContent=labelDate(day)+", "+lessonCount(T.schoolCount(state,day));
     return true;
   });
   main.classList.toggle("initial",!started);
@@ -513,6 +528,23 @@ function editor(p){
   }
   return `<form id="editForm" class="stack">${body}${submit(id?"Сохранить":titles[kind])}
     ${id?btn("remove:"+kind+":"+id,kind==="lessons"&&r.repeat!=="once"?"Удалить повторяющийся урок":"Удалить","trash","destructive quiet"):""}</form>`;
+}
+function slotView(number){
+  const row=state.periods.find(l=>l.day===date&&l.period===Number(number));
+  check(row,"Этот урок уже обновлён.");
+  const match=x=>x.day===row.day&&norm(x.subject)===norm(row.subject);
+  const tasks=state.tasks.filter(match),marks=state.grades.filter(match);
+  return [row.subject,`<div class="stack">
+    ${small(E(labelDate(date))+" · Урок № "+row.period)}
+    <div class="box group">
+      ${row.room?`<div class="rail">${I("pin")}<b>${E(T.roomName(row.room,true))}</b></div>`:""}
+      <div class="rail">${I("clock")}<div class="grow"><b>Время не указано</b>${lead("Когда в СГО появятся часы занятий, открой расписание в Safari.","tiny")}</div></div>
+    </div>
+    ${tasks.length?`${small("Домашние задания на этот день")}<div class="box group">${tasks.slice(0,8).map(x=>rail("detail:"+x.id,x.done?"checkCircle":"tasks",x.text)).join("")}${tasks.length>8?rail("tab:tasks","tasks","Все задания"):""}</div>`:""}
+    ${marks.length?`${small("Оценки за день")}<div class="stack tight">${marks.slice(0,8).map(gradeRow).join("")}</div>`:""}
+    ${safari?btn("portal","Моя школа","portal","secondary"):""}
+    ${btn("removeSlot:"+row.period,"Убрать из расписания","minus","quiet destructive")}
+  </div>`];
 }
 function lessonView(id){
   const l=state.lessons.find(x=>x.id===id);
@@ -852,6 +884,7 @@ function modalView(key,p) {
     case "edit":return [p.id?"Изменить":titles[p.kind],editor(p)];
     case "detail":return detailView(p.id);
     case "lesson":return lessonView(p.id);
+    case "slot":return slotView(p.id);
     case "subject":return subjectView(p.id);
     case "dayMenu":return dayView();
     case "add":return ["Добавить",`<div class="stack"><div class="box group">${["tasks","lessons","grades"].map(k=>rail("new:"+k,k,types[k])).join("")}</div>
@@ -923,7 +956,7 @@ async function route(action,element){
   if(key!=="undo")hideToast();
   if(defaultSheet(key)){if(key==="profile")freshPhoto=null;show(key);return;}
   if(key==="subject")shown.subject=batch.subject;
-  if(["lesson","detail","subject"].includes(key)){show(key,{id:a});return;}
+  if(["lesson","slot","detail","subject"].includes(key)){show(key,{id:a});return;}
   switch(key){
     case "taskOnDate":show("edit",{kind:"tasks",day:date});return;
     case "tab":navigate(a);return;
@@ -945,16 +978,20 @@ async function route(action,element){
     case "periodChoice":shown.history=batch.history;shown.subjects=batch.subjects;gradePeriod=a;dismiss();navigate("grades");return;
     case "new":show("edit",{kind:a,day:a==="lessons"?tab==="lessons"?date:dayKey():undefined});return;
     case "edit":show("edit",{kind:a,id:b});return;
+    case "removeSlot":{
+      const periods=state.periods.filter(l=>l.day!==date||l.period!==Number(a));
+      await saveData({...state,periods},"Урок убран. В СГО он остался.");return;
+    }
     case "fromLesson":{
       const l=state.lessons.find(x=>x.id===b);
-      const due=T.nextLesson(state,date,l.subject)?.day||shift(date,1);
+      const due=T.nextSchoolDay(state,date,l.subject)||shift(date,1);
       show("edit",{kind:a,day:a==="tasks"?due:date>dayKey()?dayKey():date,subject:l.subject});return;
     }
     case "fromGrade":show("edit",{kind:"grades",subject:state.grades.find(x=>x.id===a).subject});return;
     case "choose":$("input[name=subject]").value=subjects(state)[Number(a)];return;
     case "due":{
       const subject=$("input[name=subject]").value.trim();
-      const when=a==="lesson"?(subject&&T.nextLesson(state,dayKey(),subject)?.day):shift(dayKey(),Number(a));
+      const when=a==="lesson"?(subject&&T.nextSchoolDay(state,dayKey(),subject)):shift(dayKey(),Number(a));
       check(when,subject?"Не нашёл следующий урок по этому предмету.":"Сначала укажи предмет.");
       $("input[name=day]").value=when;const note=$(".feedback");if(note)note.textContent="";return;
     }
@@ -1288,7 +1325,7 @@ document.addEventListener("visibilitychange",startPulse);
 function openDestination(value){
   if(value==="next"){
     const currentDay=current(state);
-    navigate("lessons",!currentDay.lesson&&currentDay.next?currentDay.next.day:currentDay.today);
+    navigate("lessons",currentDay.lesson?currentDay.today:T.nextSchoolDay(state,currentDay.today)||currentDay.today);
   }else if(Object.hasOwn(names,value))navigate(value,value==="lessons"?dayKey():null);
 }
 global.taktRoute=value=>{

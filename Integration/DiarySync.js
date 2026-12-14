@@ -72,7 +72,8 @@ function checkedChanges(batch){
       check(only(change,["kind","key","removed"]),malformed);
       return {kind,key,label,removed:true};
     }
-    check(only(change,["kind","key","row"])&&only(change.row,fields[kind]),malformed);
+    const allowed=kind==="lessons"?[...fields.lessons,"ordinal"]:fields[kind];
+    check(only(change,["kind","key","row"])&&only(change.row,allowed),malformed);
     check(++sizes[kind]<=limits[kind],malformed);
     const row={...change.row,id:"pending"};
     if(kind==="tasks")Object.assign(row,{done:false,star:false});
@@ -166,7 +167,10 @@ async function reconcile(local,scope,batch,signal){
       if(ch.previous===canonical){
         // A conflict may have resolved itself since the last read.
         const hash=ch.nextHash;
-        if(hash!==ref.hash){ref.hash=hash;count.matched++;}
+        if(kind==="lessons"&&ref.created&&row.ordinal&&old.ordinal!==row.ordinal){
+          rows.lessons.set(ref.id,{...old,ordinal:row.ordinal});
+          ref.hash=hash;count.updated++;
+        }else if(hash!==ref.hash){ref.hash=hash;count.matched++;}
         else count.unchanged++;
         continue;
       }
@@ -174,6 +178,7 @@ async function reconcile(local,scope,batch,signal){
       if(kind==="lessons"&&collides(row)){count.conflicts++;continue;}
       row.id=ref.id;
       if(kind==="tasks"){row.done=old.done;row.star=old.star;}
+      if(kind==="lessons"&&!row.ordinal&&old.ordinal)row.ordinal=old.ordinal;
       rows[kind].set(ref.id,row);
       ref.hash=ch.nextHash;
       count.updated++;

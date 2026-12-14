@@ -76,9 +76,33 @@ def run(base,server):
         command=["xcodebuild","test-without-building","-xctestrun",str(runner),"-destination","id="+device,
                  "-resultBundlePath",str(results),"-parallel-testing-enabled","NO",
                  "-maximum-concurrent-test-simulator-destinations","1"]
+        # Only the empty simulator installed above is observed. Require the
+        # first write AND the correction in the real local diary, in order.
+        container=Path(sim("get_app_container",device,target,"data"))
+        saved=container/"Library/Application Support/Takt-v1.json"
+        if saved.exists():raise RuntimeError("The test simulator is not fresh.")
+        marks=[]
+        done=threading.Event()
+        def observe():
+            while not done.wait(0.35):
+                try:
+                    store=json.loads(saved.read_bytes())
+                    scores=store.get("grades",[])
+                    if len(scores)!=1 or scores[0].get("subject")!="Музыка":continue
+                    value=scores[0].get("value")
+                    if value in (4,5) and (not marks or marks[-1]!=value):marks.append(value)
+                except (OSError,ValueError):
+                    continue
+        monitor=threading.Thread(target=observe,daemon=True)
+        monitor.start()
         trace=out/"Test.txt"
-        with trace.open("wb") as stream:
-            result=subprocess.run(command,cwd=base,timeout=670,stdout=stream,stderr=subprocess.STDOUT)
+        try:
+            with trace.open("wb") as stream:
+                result=subprocess.run(command,cwd=base,timeout=670,stdout=stream,stderr=subprocess.STDOUT)
+        finally:
+            done.set()
+            monitor.join(timeout=3)
+            print("TAKT_GRADE_UPDATE",marks==[4,5],flush=True)
         output=trace.read_text(errors="replace")
         for line in output.splitlines():
             if "TAKT_" in line or "error:" in line or "TEST EXECUTE" in line:
@@ -86,8 +110,6 @@ def run(base,server):
         if results.exists():
             subprocess.run(["xcrun","xcresulttool","export","attachments","--path",str(results),
                             "--output-path",str(out/"Screens")],timeout=150,check=False)
-        container=Path(sim("get_app_container",device,target,"data"))
-        saved=container/"Library/Application Support/Takt-v1.json"
         print("Loopback page loads",server.loads,"Diary file exists",saved.exists(),flush=True)
         if saved.exists():
             db=json.loads(saved.read_text())
@@ -98,7 +120,7 @@ def run(base,server):
         result.check_returncode()
         if not server.loads or not saved.exists() or "TAKT_SAFARI_OK" not in output:
             raise RuntimeError("Could not verify handoff from Safari.")
-        if (len(db["lessons"])!=1 or db["lessons"][0]["from"]!="08:30" or
+        if (marks!=[4,5] or len(db["lessons"])!=1 or db["lessons"][0]["from"]!="08:30" or
             len(db["tasks"])!=1 or db["tasks"][0]["text"]!="Выучить ноты" or
             len(db["grades"])!=1 or db["grades"][0]["value"]!=5):
             raise RuntimeError("Unexpected final records")

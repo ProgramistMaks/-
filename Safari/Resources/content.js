@@ -4,8 +4,8 @@
 if(window.top!==window||browser.extension?.inIncognitoContext)return;
 const reader=globalThis.TaktReader;
 const message=msg=>browser.runtime.sendMessage(msg);
-let observer=null,timer=0,previous="",running=false,dirty=false,last=0,generation=0;
-const relevant="table,[role=table],[role=grid],[role=listitem],article,.lesson,.lesson-card,.diary-lesson,.diary-entry,.schedule-item,.homework-card,.grade-card,.lesson-item,h1,h2,h3,h4,h5,h6,[role=heading],.student-name,.current-student,.learner-name,.selected-student,.date-header,.day-title,.lesson-date,.day-header,.diary-date,.diary-day-header";
+let observer=null,timer=0,previous="",running=false,dirty=false,last=0,generation=0,retries=0;
+const relevant="table,[role=table],[role=grid],[role=listitem],article,dl,.lesson,.lesson-card,.diary-lesson,.diary-entry,.schedule-item,.homework-card,.grade-card,.lesson-item,h1,h2,h3,h4,h5,h6,[role=heading],.student-name,.current-student,.learner-name,.selected-student,.date-header,.day-title,.lesson-date,.day-header,.diary-date,.diary-day-header";
 function changesInDiary(changes){
   // Ignore ticking clocks, animations and page chrome outside the diary.
   if(!observer||document.hidden)return;
@@ -21,17 +21,25 @@ function changesInDiary(changes){
 function allowed(){
   return reader.canRead(document,location.href);
 }
+// Safari may suspend the short-lived background process between navigation
+// and permission delivery. Retry transient handoffs only while this tab is open.
+function retry(turn){
+  if(turn!==generation||!observer||document.hidden||timer||retries>=2)return;
+  timer=setTimeout(inspect,++retries*1300);
+}
 async function inspect(){
   timer=0;
   if(running){dirty=true;return;}
   if(!allowed())return;
   running=true;dirty=false;last=performance.now();
+  const turn=generation;
   try{
-    const before=location.href,turn=generation;
+    const before=location.href;
     const state=await message({action:"state"});
     if(turn!==generation||!allowed()||before!==location.href)return;
     if(!state?.ticket){
       if(state?.status==="off")stop();
+      else retry(turn);
       return;
     }
     const page=await reader.scan(document,before);
@@ -39,9 +47,13 @@ async function inspect(){
     const snapshot=JSON.stringify({ticket:state.ticket,page});
     if(snapshot===previous)return;
     const result=await message({action:"push",ticket:state.ticket,page});
-    if(turn===generation&&(result?.accepted||result?.status==="unreadable"))previous=snapshot;
+    if(turn!==generation)return;
+    if(result?.accepted||["unreadable","undated","layout","multiple"].includes(result?.status)){
+      previous=snapshot;retries=0;
+    }else if(!result||result.status==="unavailable")retry(turn);
   }catch{
     // Do not write page content or errors to browser logs.
+    retry(turn);
   }finally{
     running=false;
     if(dirty)schedule();
@@ -54,7 +66,7 @@ function schedule(){
 }
 function stop(){
   generation++;observer?.disconnect();observer=null;dirty=false;
-  clearTimeout(timer);timer=0;previous="";
+  clearTimeout(timer);timer=0;previous="";retries=0;
 }
 function watch(){
   stop();

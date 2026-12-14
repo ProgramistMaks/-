@@ -11,6 +11,15 @@ function stop(){
   for(const a of [...active])a.cancel();
   active.clear();all(".fleck,.check-burst").forEach(el=>el.remove());
 }
+function retireDetached(){
+  // A tab or sheet redraw replaces complete subtrees. Letting their animations
+  // finish in the background retains all descendants during rapid switches.
+  for(const a of active){
+    if(a.effect?.target?.isConnected)continue;
+    active.delete(a);
+    a.cancel();
+  }
+}
 function play(el,frames,duration=280,options={},channel="base"){
   if(!el||!on())return null;
   let slots=handlers.get(el);
@@ -19,7 +28,12 @@ function play(el,frames,duration=280,options={},channel="base"){
   const a=el.animate(frames,{duration,easing:ease,fill:"backwards",...options});
   active.add(a);slots.set(channel,a);
   const clear=()=>{active.delete(a);if(slots.get(channel)===a)slots.delete(channel);};
-  a.finished.then(clear,clear);
+  a.finished.then(()=>{
+    clear();
+    // WebKit can keep a finished SVG or transform effect until a later
+    // style update. These effects have no forwards fill to preserve.
+    if(!options.fill||options.fill==="backwards"||options.fill==="none")a.cancel();
+  },clear);
   return a;
 }
 function springFrames(factory,ms=430,period=.31,damping=.81,velocity=0){
@@ -137,6 +151,7 @@ function adjustRows(snapshot,entering){
   });
 }
 function pageAfter(snap,tab,entering){
+  retireDetached();
   if(!document.querySelector(".page"))return;
   lens(".tabs",snap.nav);lens(".page .seg",snap.active===tab?snap.seg:null);lens(".page .day-row",snap.day,true);
   if(!on())return;
@@ -221,6 +236,7 @@ function burst(origin,complete){
   }
 }
 function enterSheet(before,depth,opening,backing,dismiss){
+  retireDetached();
   const sheet=$(".sheet"),shade=$(".shade");
   const first=opening&&depth===1;
   lens(".sheet .seg",before.seg);lens(".sheet .wg-sizes",before.sizes);

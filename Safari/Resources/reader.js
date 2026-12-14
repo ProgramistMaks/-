@@ -7,6 +7,10 @@ const pad=v=>String(v).padStart(2,"0");
 const monthNames="января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(" ");
 const dayNames="воскресенье понедельник вторник среда четверг пятница суббота".split(" ");
 const shortDays="вс пн вт ср чт пт сб".split(" ");
+function ordinal(text){
+  const n=tidy(text).match(/^(?:№\s*)?([1-9]|1[0-5])(?:\.|[-‑]й)?(?:\s*урок)?$/iu);
+  return n?+n[1]:0;
+}
 const timeRange=/(?:^|\s|\()([01]?\d|2[0-3])[:.]([0-5]\d)(?:\s*(?:[-‐−‑–—→]|до)\s*|\s+)([01]?\d|2[0-3])[:.]([0-5]\d)(?=$|\s|\))/iu;
 const headings="h1,h2,h3,h4,h5,h6,[role=heading],.day-title,.diary-day-header,.day-header,.date-header,.lesson-date,.diary-date,time";
 const dayLabels=/^(?:дневник|расписание|расписание уроков|домашние задания|оценки|успеваемость|дата)(?:\s+на)?[,: ]+/iu;
@@ -17,11 +21,11 @@ const denied="script,style,noscript,template,form input,input,textarea,select,op
 const columnRules=[
  ["day",/^(?:дата(?: урока| занятия| проведения| получения оценки)?|день(?: недели)?)$/u],
  ["number",/^(?:№(?: п\/п| урока| занятия)?|номер(?: урока)?|урок)$/u],
- ["subject",/^(?:(?:учебный )?предмет(?:ы| и учитель| и кабинет| и тема урока| класс| и группа)?|наименование предмета|название предмета|дисциплина|занятие)$/u],
- ["time",/^(?:время(?: урока| занятия| проведения| звонков)?|звонки|начало и конец)$/u],
+ ["subject",/^(?:(?:учебный )?предмет(?:ы| и учитель| и кабинет| и тема урока| класс| и группа|, кабинет|, учитель)?|наименование (?:учебного )?предмета|название предмета|учебная дисциплина|дисциплина|занятие)$/u],
+ ["time",/^(?:время(?: урока| занятия| проведения| проведения урока| звонков)?|звонки|начало и конец)$/u],
  ["from",/^начало(?: урока)?$/u],["to",/^(?:окончание|конец)(?: урока)?$/u],
  ["room",/^(?:каб(?:инет)?|ауд(?:итория)?|№ кабинета|каб №|кабинет №)$/u],
- ["task",/^(?:д\s*\/?\s*з|задано|на дом|домашн(?:ее|ие) задани[ея]|задани[ея](?: на дом)?|текст задания)$/u],
+ ["task",/^(?:д\s*\/?\s*з|задано|на дом|домашн(?:ее|ие) задани[ея](?: к уроку)?|дом задани[ея]|задани[ея](?: на дом| к уроку)?|текст задания)$/u],
  ["due",/^(?:срок(?: сдачи| выполнения)?|к дате|задано на|выполнить до|сдать до)$/u],
  ["grade",/^(?:отметк[аи]|оценк[аи]|балл|оценка за урок)$/u],
  ["weight",/^вес(?: оценки)?$/u],["note",/^(?:вид работы|тип работы|за что|тема работы|вид задания)$/u]
@@ -172,12 +176,12 @@ function parseGrid(body,today,env,accept,miss,context){
         const period=read(cs[axis.time],60)||read(cs[axis.number],60);
         const timing=period.match(timeRange)?.[0]||fragments.find(f=>timeRange.test(f));
         const n=read(cs[axis.number],10);
-        const slot=context.bells.get(n);
-        if(!timing&&!slot){miss();continue;}
+        const slot=context.bells.get(String(ordinal(n)));
+        if(!timing&&!slot&&!ordinal(n)){miss();continue;}
         const title=read(cs[i].querySelector(".subject-name,.lesson-name,.lesson-subject,.subject"),72)||
           fragments.find(v=>!timeRange.test(v)&&!/^(?:каб|ауд\.|учитель[: ])/iu.test(v));
         const room=fragments.find(v=>/^(?:каб(?:инет)?\.?|ауд\.)\s*[:№]?\s*[\p{L}\d.-]+$/iu.test(v))||"";
-        if(title)accept({subject:title,time:timing||slot,room},day);
+        if(title)accept({subject:title,time:timing||slot,room,number:n},day);
       }
     }
   }
@@ -200,7 +204,7 @@ function readBells(tables,env){
         if(headers.includes("number")&&(headers.includes("time")||headers.includes("from")&&headers.includes("to")))labels=headers;
         continue;
       }
-      const n=cs[labels.indexOf("number")];
+      const n=String(ordinal(cs[labels.indexOf("number")]));
       const time=cs[labels.indexOf("time")]||[cs[labels.indexOf("from")],cs[labels.indexOf("to")]].join("–");
       if(!/^(?:[1-9]|1[0-5])$/.test(n)||!timeRange.test(time))continue;
       if(result.has(n)&&result.get(n)!==time)return new Map();
@@ -263,7 +267,7 @@ function parseTable(table,today,env,accept,miss,context){
       }else values[key]=read(cell,key==="task"?4000:key==="note"?500:100);
     }
     if(cols.includes("day"))day=dateKey(values.day,today);
-    if(!values.time&&!values.from&&!values.extraTime&&context.bells.has(values.number))values.time=context.bells.get(values.number);
+    if(!values.time&&!values.from&&!values.extraTime&&context.bells.has(String(ordinal(values.number))))values.time=context.bells.get(String(ordinal(values.number)));
     if(values.subject)accept(values,day);
   }
 }
@@ -273,19 +277,27 @@ function parseCard(card,today,env,accept){
   const take=(s,n)=>read(Array.from(card.querySelectorAll(s)).find(visible),n);
   const values={
     subject:take(".subject,.subject-name,.lesson-subject,.lesson-title,.lesson-name,.discipline-name,h3,h4,[role=heading]",72),
+    number:take(".lesson-number,.lesson-no,.period-number",18),
     time:take(".lesson-time,.time-range,.time,.period",90),
     room:take(".room,.lesson-room,.cabinet,.classroom",48),
     day:take(".date,.lesson-date,.day-title,time",70),
     task:take(".homework,.homework-text,.assignment-text,.home-task",4000),
     grade:take(".grade-value,.mark-value,.lesson-grade,.mark,.grade",60)
   };
+  // Stacked mobile views often replace the grid with visible term/value pairs.
+  for(const label of card.querySelectorAll("dt,.field-label,.lesson-label")){
+    const key=column(read(label,40)),value=label.nextElementSibling;
+    if(!key||!value||!value.matches("dd,.field-value,.lesson-value"))continue;
+    const text=read(value,key==="task"?4000:key==="note"?500:100);
+    if(text)values[key]=text;
+  }
   for(const line of lines(card,5500)){
     const pair=line.match(/^([^:]{1,28}):\s*(.+)$/u);
     if(pair&&column(pair[1]))values[column(pair[1])]=pair[2];
     if(!values.time&&timeRange.test(line)&&line.match(timeRange)[0].trim()===line)values.time=line;
     if(!values.day&&dateKey(line,today))values.day=line;
   }
-  if(!values.subject||!values.time&&!values.grade&&!values.task)return;
+  if(!values.subject||!values.time&&!values.grade&&!values.task&&!ordinal(values.number))return;
   accept(values,values.day?dateKey(values.day,today):dateAbove(card,today));
 }
 async function hash(fields){
@@ -297,14 +309,14 @@ async function scan(doc,url,today=localToday()){
   const env=environment(doc),rows=[],occurrences=new Map();
   const address=new URL(url);
   const diaryRoute=/(?:diary|studentdiary|schedule|homework|grades|marks|timetable|studentjournal)/i.test(address.pathname+address.hash.split("?")[0]);
-  const diaryTitle=/^(?:(?:электронный|школьный) )?(?:дневник|расписание|домашние задания|успеваемость|оценки)(?:$|[ .,:·—–-])/iu;
+  const diaryTitle=/^(?:(?:электронный|школьный) )?(?:дневник|расписание|домашние задания|успеваемость|(?:текущие )?(?:оценки|отметки))(?:$|[ .,:·—–-])/iu;
   const hasHeading=()=>Array.from(doc.querySelectorAll("main h1,h1,h2,[role=heading],.page-title,.page-header,caption")).slice(0,24).some(h=>diaryTitle.test(env.read(h,120)));
   if(!diaryRoute&&!hasHeading())return null;
-  let missed=0,recognised=false;
+  let missed=0,recognised=false,missingDay=false;
   const miss=()=>{missed++;};
   function add(kind,row){
     if(rows.length>=420){miss();return;}
-    const base=[row.day,kind==="lessons"?row.from:fold(row.subject),kind];
+    const base=[row.day,kind==="lessons"?(row.from||"period-"+row.period):fold(row.subject),kind];
     // A replacement in the same time slot supersedes that lesson. Separate
     // marks for the same subject retain their multiplicity within the day.
     const key=JSON.stringify(base);
@@ -314,18 +326,22 @@ async function scan(doc,url,today=localToday()){
   }
   function accept(v,day){
     recognised=true;
+    if(!day)missingDay=true;
     const subject=tidy(v.subject).replace(/^\d{1,2}[.)]\s+/u,"").replace(/^предмет\s*:\s*/iu,"");
     if(!day||!safe(subject,72)||!/\p{L}/u.test(subject)||/^(?:итого|средний балл|всего|предмет|перемена|замена|уроки|обед|отмена|задание|отмен[её]н)/iu.test(subject)){
       miss();return;
     }
     const period=v.time||(v.from&&v.to?(v.from+"–"+v.to):"")||v.extraTime||v.number||"";
-    const times=period.match(timeRange);
+    const times=period.match(timeRange),number=ordinal(v.number);
+    const room=tidy(v.room).replace(/^(?:каб(?:инет)?\.?|ауд(?:итория)?\.?)\s*[:№#]?\s*/iu,"");
+    const lesson={subject,day,room:safe(room,48)&&!empty.test(room)?room:""};
+    if(number)lesson.period=number;
     if(times){
       const from=pad(times[1])+":"+times[2],to=pad(times[3])+":"+times[4];
-      const room=tidy(v.room).replace(/^(?:каб(?:инет)?\.?|ауд(?:итория)?\.?)\s*[:№#]?\s*/iu,"");
-      if(from<to)add("lessons",{subject,day,from,to,room:safe(room,48)&&!empty.test(room)?room:""});
+      if(from<to)add("lessons",{...lesson,from,to});
       else miss();
-    }else if(v.time||v.from||v.number)miss();
+    }else if(number&&!v.from&&!v.to&&(!v.time||empty.test(v.time)))add("lessons",lesson);
+    else if(v.time||v.from||v.number)miss();
     const text=tidy(v.task).replace(/^(?:д[/. ]?з\.?|домашнее задание|задание на дом)\s*:\s*/iu,"");
     if(!empty.test(text)){
       const due=v.due?dateKey(v.due,today):day;
@@ -349,10 +365,10 @@ async function scan(doc,url,today=localToday()){
     marks:/(?:marks|grades)/i.test(address.pathname)||labelsOnPage.some(t=>/^(?:оценки|успеваемость|текущие (?:отметки|оценки))(?:$|[ ,:])/iu.test(t))
   };
   for(const table of tables)parseTable(table,today,env,accept,miss,context);
-  const cardPattern="article,.lesson,.lesson-card,.diary-lesson,.diary-entry,.schedule-item,.homework-card,.grade-card,li.lesson-item,[role=listitem]";
+  const cardPattern="article,dl,.lesson,.lesson-card,.diary-lesson,.diary-entry,.schedule-item,.homework-card,.grade-card,li.lesson-item,[role=listitem]";
   const cards=doc.querySelectorAll(cardPattern);
   if(cards.length<=500)for(const card of cards)if(!card.querySelector(cardPattern))parseCard(card,today,env,accept);
-  if(!recognised&&!diaryRoute)return null;
+  if(!recognised)return {status:"layout",changes:[],missed:Math.min(missed,999),learner:""};
   // A rendered, explicitly labelled learner is only used to prevent mixing
   // two diaries. No name or page address is sent to the extension handler.
   const labels=new Set();
@@ -367,7 +383,7 @@ async function scan(doc,url,today=localToday()){
     const part=await Promise.all(rows.slice(i,i+24).map(async({kind,row,source})=>({kind,row,key:await hash(source)})));
     changes.push(...part);
   }
-  return {learner,changes,missed:Math.min(missed,999),status:changes.length?"ready":"unreadable"};
+  return {learner,changes,missed:Math.min(missed,999),status:changes.length?"ready":missingDay?"undated":"unreadable"};
 }
 const api=Object.freeze({scan,isSite,canRead,dateKey,marks,localToday});
 if(typeof module!=="undefined")module.exports=api;

@@ -201,3 +201,16 @@ test("cancelling a large initial transfer during normalization never publishes a
   assert.deepEqual(local,blank());
   await assert.rejects(reconcile(local,scope,input,controller.signal),/завершено/);
 });
+
+test("an explicit lesson number survives a second source without bells or slot labels",async()=>{
+  const base=(await reconcile(blank(),scope,packet(lesson()))).value;
+  const order=(await reconcile(base,scope,packet(lesson({ordinal:2}))));
+  assert.equal(order.count.updated,1);
+  assert.equal(order.value.diary.lessons[0].ordinal,2);
+  const same=await reconcile(order.value,scope,packet(lesson()));
+  assert.equal(same.changed,false);
+  const revised=await reconcile(order.value,scope,packet(lesson({room:"150"})));
+  assert.equal(revised.value.diary.lessons[0].ordinal,2);
+  assert.equal(revised.value.diary.lessons.length,1);
+  await assert.rejects(reconcile(base,scope,packet(lesson({ordinal:0}))));
+});

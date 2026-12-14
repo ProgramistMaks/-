@@ -7,6 +7,8 @@ struct SchoolPlan: Codable, Equatable, Sendable {
         let from: String
         let to: String
         let room: String
+        var period: Int? = nil
+        var timeLabel: String { period.map { "№ \($0)" } ?? from }
         var shortTitle: String {
             switch subject.lowercased() {
             case "английский язык": return "Английский"
@@ -74,7 +76,7 @@ struct SchoolPlan: Codable, Equatable, Sendable {
         return Array(entries.sorted().prefix(72))
     }
     struct Status: Equatable, Sendable {
-        enum Phase: Sendable { case disabled, stale, free, before, lesson, pause, done }
+        enum Phase: Sendable { case disabled, stale, free, before, lesson, pause, done, untimed }
         let phase: Phase
         let date: Date
         let day: Day?
@@ -99,13 +101,14 @@ struct SchoolPlan: Codable, Equatable, Sendable {
             case .lesson: return "Урок \((index ?? 0) + 1) из \(day?.lessons.count ?? 0)"
             case .pause: return "Перемена"
             case .done: return "Уроки окончены"
+            case .untimed: return "Без времени"
             }
         }
         var title: String {
             switch phase {
             case .disabled: return "Открой Такт"
             case .stale: return "Обнови расписание"
-            case .free: return next?.shortTitle ?? "Нет уроков"
+            case .free, .untimed: return next?.shortTitle ?? "Нет уроков"
             case .done: return next?.shortTitle ?? "На сегодня всё"
             default: return active?.shortTitle ?? "Такт"
             }
@@ -122,6 +125,10 @@ struct SchoolPlan: Codable, Equatable, Sendable {
         }
         var subtitle: String {
             if let active { return active.detail }
+            if let next, let number=next.period {
+                let tag = phase == .untimed ? "Урок № \(number)" : "\(nextLabel) · урок № \(number)"
+                return tag + (next.room.isEmpty ? "" : " · \(roomName(next.room))")
+            }
             if let next { return "\(nextLabel) в \(next.from)" + (next.room.isEmpty ? "" : " · \(roomName(next.room))") }
             switch phase {
             case .disabled: return "Включи виджет в настройках"
@@ -145,7 +152,7 @@ struct SchoolPlan: Codable, Equatable, Sendable {
         var visibleIndices: [Int] {
             let count = agenda?.lessons.count ?? 0
             if agendaLabel != nil { return Array(0..<min(6, count)) }
-            let first = min(max((index ?? count)-2, 0), max(0, count-7))
+            let first = phase == .untimed && agenda?.lessons.first?.period != nil ? 0 : min(max((index ?? count)-2, 0), max(0, count-7))
             return Array(first..<min(first+7, count))
         }
         func due(_ item: Assignment) -> String {
@@ -166,7 +173,7 @@ struct SchoolPlan: Codable, Equatable, Sendable {
         var nextDay = laterDay?.date
         var phase: Status.Phase = days.isEmpty ? .disabled : (day == nil ? .stale : list.isEmpty ? .free : .done)
         for (i, lesson) in list.enumerated() {
-            guard let from = Self.clock(lesson.from, on: now, calendar: calendar),
+            guard lesson.period == nil, let from = Self.clock(lesson.from, on: now, calendar: calendar),
                   let to = Self.clock(lesson.to, on: now, calendar: calendar),
                   from < to, to > now else { continue }
             index = i
@@ -175,7 +182,7 @@ struct SchoolPlan: Codable, Equatable, Sendable {
                 phase = .lesson
                 begin = from
                 stop = to
-                if list.indices.contains(i+1) {
+                if list.indices.contains(i+1), list[i+1].period == nil {
                     next = list[i+1]
                     nextDay = today
                 }
@@ -188,12 +195,17 @@ struct SchoolPlan: Codable, Equatable, Sendable {
             }
             break
         }
+        if current == nil, let untimed = list.first(where: { $0.period != nil }) {
+            phase = .untimed
+            next = untimed
+            nextDay = today
+        }
         let weekday = calendar.component(.weekday, from: now)
         let labels = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
         let loads = days.drop(while: { $0.date < today }).prefix(7).enumerated().map { index, item in
             Workload(date: item.date, label: labels[(weekday - 1 + index) % 7], count: item.lessons.count)
         }
-        let agenda = current == nil ? (laterDay ?? day) : day
+        let agenda = current == nil && phase != .untimed ? (laterDay ?? day) : day
         let count = day == nil || tasks == nil ? 0 : (totalTasks ?? tasks?.count ?? 0)
         return Status(phase: phase, date: now, day: day, agenda: agenda, index: index, active: current, next: next,
                       nextDay: nextDay, start: begin, end: stop, assignments: day == nil ? nil : tasks,

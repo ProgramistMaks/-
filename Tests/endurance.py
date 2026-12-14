@@ -39,6 +39,11 @@ with sync_playwright() as pw:
         print("WebKit after 80 more animated tab changes",after,flush=True)
         for k in ("page","lenses","selected","clocks","home"):
             assert after[k]==1,(k,initial,after)
+        if after["finite"]:
+            print("Finite animation details",p.evaluate("""()=>document.getAnimations()
+               .filter(a=>a.effect.getTiming().iterations!==Infinity)
+               .map(a=>[a.effect.target?.tagName,a.effect.target?.getAttribute("class"),a.playState,
+                   a.currentTime,a.effect.getComputedTiming().endTime,a.transitionProperty||a.animationName||"WAAPI"])"""),flush=True)
         assert not after["finite"] and not after["layers"], after
         assert after["tasks"]==initial["tasks"] and after["all"]<=initial["all"]+2,(initial,after)
         assert p.evaluate("localStorage.getItem('takt.v1')")==saved

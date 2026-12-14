@@ -151,10 +151,10 @@ struct DiaryView: View {
                         Text(row.shortTitle).font(.system(size: 11.5, weight: lit ? .bold : .medium))
                             .lineLimit(1).minimumScaleFactor(0.75)
                         Spacer(minLength: 3)
-                        Text(row.from).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                        Text(row.timeLabel).font(.system(size: 10, weight: .medium)).monospacedDigit()
                             .lineLimit(1).fixedSize()
                     }
-                    .foregroundStyle(lit ? accent : ink.opacity(day.date == data.today && i < (data.index ?? day.lessons.count) ? 0.53 : 0.87))
+                    .foregroundStyle(lit ? accent : ink.opacity(row.period == nil && day.date == data.today && i < (data.index ?? day.lessons.count) ? 0.53 : 0.87))
                     .widgetAccentable(lit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityElement(children: .combine)
@@ -265,7 +265,11 @@ struct DiaryView: View {
     @ViewBuilder var content: some View {
         switch family {
         case .accessoryInline:
-            Text(data.active.map { "\($0.shortTitle) · \($0.from)–\($0.to)" } ?? data.label)
+            if data.phase == .untimed, let next = data.next {
+                Text("\(next.timeLabel) · \(next.shortTitle)")
+            } else {
+                Text(data.active.map { "\($0.shortTitle) · \($0.from)–\($0.to)" } ?? data.label)
+            }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
                 Text(data.title).font(.headline).lineLimit(1)

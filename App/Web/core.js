@@ -68,6 +68,38 @@ function dayLessons(state,day) {
   const off=state.holidays.includes(day);
   return state.lessons.filter(l=>(!off||l.repeat==="once")&&occurs(l,day)).sort((a,b)=>a.from.localeCompare(b.from)||a.to.localeCompare(b.to));
 }
+// An explicit lesson number is useful even if the diary omits the bells.
+// Keep it out of all clock arithmetic, alarms, calendars and Live Activities.
+// One timed lesson can cover only one occurrence of the same subject.
+function dayPeriods(state,day,timed) {
+  if(!state.periods?.length)return [];
+  const list=state.periods.filter(r=>r.day===day).sort((a,b)=>a.period-b.period);
+  if(!list.length)return [];
+  const known=new Map(),fixed=new Set();
+  for(const row of timed||dayLessons(state,day)){
+    if(row.ordinal){fixed.add(row.ordinal);continue;}
+    const name=norm(row.subject);
+    known.set(name,(known.get(name)||0)+1);
+  }
+  return list.filter(r=>{
+    if(fixed.has(r.period))return false;
+    const name=norm(r.subject),count=known.get(name)||0;
+    if(!count)return true;
+    known.set(name,count-1);return false;
+  });
+}
+function schoolCount(state,day) {
+  const timed=dayLessons(state,day);
+  return timed.length+dayPeriods(state,day,timed).length;
+}
+function nextSchoolDay(state,day,subject="") {
+  let first=nextLesson(state,day,subject)?.day;
+  const name=norm(subject);
+  for(const row of state.periods||[]){
+    if(row.day>day&&(!first||row.day<first)&&(!name||name===norm(row.subject)))first=row.day;
+  }
+  return first||"";
+}
 function overlap(a,b) {
   if(a.id===b.id||a.from>=b.to||b.from>=a.to)return false;
   if(a.repeat==="once")return occurs(b,a.day);
@@ -143,7 +175,7 @@ function group(rows,key) {
   for(const item of rows){let k=key(item);if(!map.has(k))map.set(k,[]);map.get(k).push(item);}
   return Array.from(map.entries());
 }
-const subjects=state=>group([...state.lessons,...state.tasks,...state.grades],r=>norm(r.subject)).map(pair=>pair[1][0].subject).sort((a,b)=>a.localeCompare(b,"ru"));
+const subjects=state=>group([...state.lessons,...(state.periods||[]),...state.tasks,...state.grades],r=>norm(r.subject)).map(pair=>pair[1][0].subject).sort((a,b)=>a.localeCompare(b,"ru"));
 function check(condition,reason){if(!condition)throw new Error(reason);}
 const validID=s=>typeof s==="string"&&/^[a-zA-Z0-9_-]{1,90}$/.test(s);
 const choice=(s,options)=>options.includes(s);
@@ -152,12 +184,20 @@ function str(s,n,required=false) {
   check(typeof s==="string"&&s.length<=n&&(!required||s.trim().length>0),"Проверь длину и формат текста.");
   return s.trim();
 }
+function cleanPeriod(r) {
+  check(r&&isDay(r.day)&&isNum(r.period,1,15)&&r.from==null&&r.to==null,"Проверь день и номер урока.");
+  return {day:r.day,period:r.period,subject:str(r.subject,72,true),room:str(r.room||"",48)};
+}
 function cleanRow(kind,r) {
   check(r&&validID(r.id)&&isDay(r.day),"Некорректная запись или дата.");
   const item={id:r.id,subject:str(r.subject,72,true),day:r.day};
   if(kind==="lessons"){
     check(isTime(r.from)&&isTime(r.to)&&r.from<r.to,"Конец урока должен быть позже начала.");
     check(Object.hasOwn(repeats,r.repeat),"Проверь повтор урока.");
+    if(r.ordinal!==undefined){
+      check(isNum(r.ordinal,1,15)&&r.repeat==="once","Проверь номер разового урока.");
+      item.ordinal=r.ordinal;
+    }
     const skip=r.skip??[];
     check(Array.isArray(skip)&&skip.length<=1000&&skip.every(isDay),"Проверь даты исключений.");
     return {...item,from:r.from,to:r.to,room:str(r.room||"",48),teacher:str(r.teacher||"",100),repeat:r.repeat,skip:[...new Set(skip)]};
@@ -188,6 +228,15 @@ function restore(raw) {
   if(Array.isArray(s.hidden))d.hidden=[...new Set(s.hidden.filter(k=>blocks.includes(k)))].slice(0,blocks.length-1);
   check(Array.isArray(raw.holidays)&&raw.holidays.length<=3000&&raw.holidays.every(isDay),"Проверь список выходных.");
   out.holidays=[...new Set(raw.holidays)];
+  if(raw.periods!==undefined){
+    check(Array.isArray(raw.periods)&&raw.periods.length<=3000,"Слишком много уроков без времени.");
+    const slots=new Set();
+    if(raw.periods.length)out.periods=raw.periods.map(r=>{
+      const row=cleanPeriod(r),slot=row.day+"/"+row.period;
+      check(!slots.has(slot),"У двух уроков совпадает день и номер.");
+      slots.add(slot);return row;
+    });
+  }
   const seen=new Set();
   for (const key of ["lessons","tasks","grades"]) {
     check(Array.isArray(raw[key])&&raw[key].length<=(key==="lessons"?3000:10000),"Некорректный объём данных.");
@@ -228,6 +277,6 @@ function roomName(room,capital=false){
   if(number)return (capital?"Каб. ":"каб. ")+room;
   return capital?room[0].toUpperCase()+room.slice(1):room;
 }
-const api={roomName,pad,weekdays,fullDays,months,dayKey,localDate,isDay,shift,diff,weekday,monday,week,isTime,minutes,hhmm,upper,monthDay,labelDate,plural,lessonCount,taskCount,uid,norm,clamp,fixed,blocks,repeats,accents,effects,blank,occurs,dayLessons,overlap,conflict,nextLesson,current,remaining,active,sortTasks,average,requiredFives,group,subjects,check,cleanRow,restore,reminders};
+const api={roomName,pad,weekdays,fullDays,months,dayKey,localDate,isDay,shift,diff,weekday,monday,week,isTime,minutes,hhmm,upper,monthDay,labelDate,plural,lessonCount,taskCount,uid,norm,clamp,fixed,blocks,repeats,accents,effects,blank,occurs,dayLessons,dayPeriods,schoolCount,nextSchoolDay,cleanPeriod,overlap,conflict,nextLesson,current,remaining,active,sortTasks,average,requiredFives,group,subjects,check,cleanRow,restore,reminders};
 global.Takt=api;if(typeof module!=="undefined")module.exports=api;
 })(globalThis);

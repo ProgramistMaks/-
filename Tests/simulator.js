@@ -177,8 +177,16 @@
       await expect(async()=>!(await box("read")).pending);
       const stored=JSON.parse((await send("load")).payload);
       require(stored.grades.length===1&&stored.grades[0].value===(restarting?5:4)&&
-        stored.sourceIndex.records.length===1,"Automatic grade reconciliation failed");
-      require(!(await send("inspectProjection")).includes("sourceIndex"),"Index in widget");
+        stored.sourceIndex.records.length===(restarting?2:1),"Automatic grade reconciliation failed");
+      require(restarting?!stored.periods&&stored.lessons.some(r=>r.subject==="История"&&r.ordinal===2&&r.from==="09:10"):
+         stored.periods?.length===1&&stored.periods[0].period===2,"Missing numbered or timed school lesson");
+      const projection=await expect(async()=>{
+        const raw=await send("inspectProjection");
+        if(!raw||raw.includes("sourceIndex"))return false;
+        const rows=JSON.parse(raw).days[1]?.lessons.filter(l=>l.subject==="История");
+        return rows?.length===1&&(restarting?rows[0].from==="09:10"&&!rows[0].period:rows[0].period===2&&!rows[0].from)&&raw;
+      });
+      require(!projection.includes("Тестовый пример"),"Grade note in widget");
       await action("settings");await action("portal");
       await expect(()=>$(".sgo-totals"));
       const layout=$(".sheet-content");

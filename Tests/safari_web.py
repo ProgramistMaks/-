@@ -142,16 +142,24 @@ def main():
       <tr><td rowspan="2">14.12</td><td>1</td><td>Труд</td><td>Принести картон</td><td>5</td></tr>
       <tr><td>2</td><td>Чтение</td><td>Не задано</td><td>4</td></tr></table>"""
     rows=sample(untimed)
-    assert [v["kind"] for v in rows["changes"]]==["tasks","grades","grades"] and rows["missed"]==2,rows
+    assert [v["kind"] for v in rows["changes"]]==["lessons","tasks","grades","lessons","grades"] and not rows["missed"],rows
+    assert [v["row"]["period"] for v in rows["changes"] if v["kind"]=="lessons"]==[1,2],rows
+    assert all("from" not in v["row"] and "to" not in v["row"] for v in rows["changes"]),rows
     bells="""<table><caption>Расписание звонков</caption><tr><th>№ урока</th><th>Начало</th><th>Окончание</th></tr>
       <tr><td>1</td><td>8:00</td><td>08:45</td></tr><tr><td>2</td><td>08:55</td><td>09:40</td></tr></table>"""
     with_bells=sample(untimed+bells)
     assert [v["row"]["from"] for v in with_bells["changes"] if v["kind"]=="lessons"]==["08:00","08:55"],with_bells
-    assert len(sample(untimed+bells+bells.replace("08:55","08:57"))["changes"])==3
+    ambiguous=sample(untimed+bells+bells.replace("08:55","08:57"))
+    assert len(ambiguous["changes"])==5 and all("from" not in v["row"] for v in ambiguous["changes"]),ambiguous
     assert sample(untimed.replace("14.12","31.11.26"))["changes"]==[]
-    assert sample(untimed.replace("Принести картон","Принести…"))["changes"][0]["kind"]=="grades"
+    assert not any(v["kind"]=="tasks" for v in sample(untimed.replace("Принести картон","Принести…"))["changes"])
     no_date=sample("<h1>Дневник</h1><article><h3>Алгебра</h3><div>ДЗ: № 42</div></article>")
-    assert no_date["status"]=="unreadable"
+    assert no_date["status"]=="undated"
+    assert sample("<h2>Дневник</h2>")["status"]=="layout"
+    mobile=sample("""<h1>Дневник</h1><h2>14 декабря 2026</h2><dl>
+        <dt>№ урока</dt><dd>3-й урок</dd><dt>Предмет</dt><dd>Русский язык</dd>
+        <dt>Дом. задание</dt><dd>Упр. 149</dd><dt>Оценка</dt><dd>5</dd></dl>""")
+    assert [v["kind"] for v in mobile["changes"]]==["lessons","tasks","grades"] and mobile["changes"][0]["row"]["period"]==3,mobile
     sample(fixture)
     print("PASS · weekly grids, weighted marks, row spans, missing or conflicting bell times, no invented dates",flush=True)
     # A local rendition of the browser runtime. Exercise the exact scripts with
@@ -159,7 +167,9 @@ def main():
     school.evaluate("""url=>{
        window.fixtureURL=url;window.outbound=[];
        window.browser={runtime:{id:"example",getURL:leaf=>"safari-web-extension://example/"+leaf,
-         sendNativeMessage:async(id,m)=>{outbound.push(m.action);return localMailbox(m)},
+         sendNativeMessage:async(id,m)=>{
+             if(m.action==="state"&&window.failOnce){window.failOnce=false;outbound.push("interrupted");throw Error("local interruption");}
+             outbound.push(m.action);return localMailbox(m)},
          onMessage:{addListener:fn=>{window.onRequest=fn}},
          sendMessage:msg=>new Promise(resolve=>{if(!window.onRequest(msg,{id:"example",url,tab:{incognito:false},frameId:0},resolve))resolve(null)})}};
     }""",url)
@@ -176,9 +186,10 @@ def main():
     wait_until(app,"requests.some(m=>m.action==='sgoOpen')")
     assert mailbox()["status"]=="waiting"
     snap(app,"wait")
-    school.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    school.evaluate("window.failOnce=true;window.dispatchEvent(new Event('pageshow'))")
     school.evaluate("document.querySelector('.room').textContent='202'")
     wait_until(school,"outbound.includes('push')");school.wait_for_timeout(140)
+    assert school.evaluate("outbound.filter(x=>x==='interrupted').length===1")
     assert mailbox()["pending"] and len(mailbox()["changes"])==10
     popup=browser.new_page(viewport={"width":330,"height":330})
     base(popup);popup.route("**/*",block)
@@ -281,6 +292,39 @@ def main():
     click(app,"settings");click(app,"portal")
     assert layout(app);snap(app,"wide")
     click(app,"dismiss")
+    app.close()
+    # A diary can carry an ordinal even when no bell times are shown.
+    app=diary()
+    click(app,"portal");click(app,"sgoEnable")
+    school.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    sample(untimed)
+    wait_until(school,"outbound.filter(x=>x==='push').length>"+str(previous))
+    school.wait_for_timeout(175);assert mailbox()["pending"]
+    resumed(app);click(app,"dismiss")
+    untimed_state=saved(app)
+    assert not untimed_state["lessons"] and len(untimed_state["periods"])==2 and len(untimed_state["tasks"])==1
+    assert "Без времени" in app.locator("#bell").inner_text()
+    click(app,"tab:lessons");app.wait_for_selector("[data-action='slot:1']")
+    assert app.locator(".lesson").count()==2
+    assert "Труд" in app.locator(".lesson-list").inner_text()
+    snap(app,"periods");click(app,"slot:1")
+    assert layout(app) and "Принести картон" in app.locator(".sheet-content:visible").last.inner_text()
+    snap(app,"period-detail");click(app,"dismiss")
+    previous=school.evaluate("outbound.filter(x=>x==='push').length")
+    sample(untimed+bells)
+    wait_until(school,"outbound.filter(x=>x==='push').length>"+str(previous))
+    school.wait_for_timeout(175);assert mailbox()["pending"]
+    app.evaluate("taktResume(false)")
+    wait_until(app,"requests.filter(m=>m.command==='ack').length===2")
+    app.wait_for_timeout(250)
+    timed_state=saved(app)
+    assert not timed_state.get("periods") and len(timed_state["lessons"])==2
+    assert [r["ordinal"] for r in timed_state["lessons"]]==[1,2]
+    assert len(timed_state["tasks"])==1 and len(timed_state["grades"])==2
+    assert app.locator(".lesson").count()==2 and "08:00" in app.locator(".lesson-list").inner_text()
+    assert not app.locator("[data-action^='slot:']").count()
+    snap(app,"with-bells")
+    print("PASS · numbered periods without times, lesson detail, automatic upgrade when bell times appear",flush=True)
     assert not errors,errors
     browser.close()
     print("PASS · disconnect, 402 / 466 / 951 layouts, all network requests blocked",flush=True)

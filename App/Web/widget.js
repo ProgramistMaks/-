@@ -8,7 +8,10 @@ function projection(state,base=T.dayKey(),enabled=true){
   if(enabled){
     for(let i=0;i<35;i++){
       const date=T.shift(base,i);
-      days.push({date,lessons:T.dayLessons(state,date).map(({subject,from,to,room})=>({subject,from,to,room}))});
+      const timed=T.dayLessons(state,date);
+      const lessons=timed.map(({subject,from,to,room})=>({subject,from,to,room}));
+      for(const {subject,period,room} of T.dayPeriods(state,date,timed))lessons.push({subject,period,room,from:"",to:""});
+      days.push({date,lessons});
     }
   }
   // The widget only renders three subjects. Keep the total, never the rest.
@@ -35,10 +38,11 @@ function widgetStatus(plan,now=new Date()){
   const tomorrow=key(after),day=plan.days.find(d=>d.date===today);
   const date=time=>{const [h,m]=time.split(":").map(Number);return new Date(now.getFullYear(),now.getMonth(),now.getDate(),h,m);};
   const items=day?.lessons||[];
-  const index=items.findIndex(l=>date(l.to)>now),active=items[index];
+  const index=items.findIndex(l=>!l.period&&date(l.to)>now),active=items[index];
+  const pending=!active&&items.find(l=>l.period);
   const live=active&&date(active.from)<=now;
   const future=day&&plan.days.find(d=>d.date>today&&d.lessons.length);
-  const later=live?items[index+1]:active,next=later||future?.lessons[0];
+  const later=live?(items[index+1]?.period?null:items[index+1]):active,next=pending||later||future?.lessons[0];
   const end=active?date(live?active.to:active.from):null;
   const begin=active?date(live?active.from:index>0?items[index-1].to:"00:00"):null;
   const fmt=d=>d.slice(8)+"."+d.slice(5,7);
@@ -46,14 +50,15 @@ function widgetStatus(plan,now=new Date()){
   const intro=l=>l&&({"английский язык":"Английский","русский язык":"Русский","физическая культура":"Физ-ра","физкультура":"Физ-ра","обществознание":"Общество","окружающий мир":"Окр. мир"})[l.subject.toLowerCase()]||l?.subject;
   const where=l=>l?.room?" · "+roomName(l.room):"";
   const disabled=!day&&!plan.days.length;
-  const status=active?(live?"Урок "+(index+1)+" из "+items.length:index?"Перемена":"До уроков"):(day?(items.length?"Уроки окончены":"Свободный день"):disabled?"Такт":"Расписание");
+  const status=active?(live?"Урок "+(index+1)+" из "+items.length:index?"Перемена":"До уроков"):pending?"Без времени":(day?(items.length?"Уроки окончены":"Свободный день"):disabled?"Такт":"Расписание");
   const title=disabled?"Открой Такт":!day?"Обнови расписание":intro(active)||intro(next)||(items.length?"На сегодня всё":"Нет уроков");
-  const subtitle=disabled?"Включи виджет в настройках":active?active.from+" – "+active.to+where(active):day&&future?due(future.date)+" в "+next.from+where(next):day?"Смотреть расписание":"Открой приложение";
+  const subtitle=disabled?"Включи виджет в настройках":active?active.from+" – "+active.to+where(active):
+    pending?"Урок № "+pending.period+where(pending):day&&future?due(future.date)+(next.period?" · урок № "+next.period:" в "+next.from)+where(next):day?"Смотреть расписание":"Открой приложение";
   const following=live&&next?(later?"Дальше":due(future.date))+" · "+intro(next)+where(next):"";
-  const forward=!!(!active&&future),agenda=forward?future.lessons:items;
+  const forward=!!(!active&&!pending&&future),agenda=forward?future.lessons:items;
   const agendaLabel=forward?due(future.date)+" · "+agenda.length:"";
-  const start=forward?0:Math.min(Math.max(0,index<0?items.length:index-2),Math.max(0,items.length-7));
-  const rows=agenda.slice(start,start+(forward?6:7)).map((l,i)=>({title:intro(l),from:l.from,room:l.room,hot:start+i===index,past:!forward&&(index<0||start+i<index)}));
+  const start=forward||pending&&!items[0]?.from?0:Math.min(Math.max(0,index<0?items.length:index-2),Math.max(0,items.length-7));
+  const rows=agenda.slice(start,start+(forward?6:7)).map((l,i)=>({title:intro(l),from:l.period?"№ "+l.period:l.from,room:l.room,hot:start+i===index,past:!l.period&&!forward&&(index<0||start+i<index)}));
   const tasks=day&&plan.tasks?plan.tasks.map(t=>({...t,due:due(t.day)})):null;
   const totalTasks=tasks?(plan.totalTasks??tasks.length):0;
   const progress=active?Math.min(1,Math.max(0,(now-begin)/Math.max(1,end-begin))):0;
@@ -63,7 +68,7 @@ function widgetStatus(plan,now=new Date()){
     date:d.date,lessons:d.lessons.length,label:["Вс","Пн","Вт","Ср","Чт","Пт","Сб"][(now.getDay()+i)%7]
   })):[];
   const shortNext=live&&later?intro(later)+(later.room?" · "+later.room:""):"";
-  const inline=active?intro(active)+" · "+active.from+"–"+active.to:status;
+  const inline=active?intro(active)+" · "+active.from+"–"+active.to:pending?"№ "+pending.period+" · "+intro(pending):status;
   return {status,title,subtitle,following,shortNext,inline,number:index+1,room:active?.room||"",
     begin,end,progress,timer,rows,agendaLabel,week,tasks,totalTasks,live:!!live,hasDay:!!day};
 }

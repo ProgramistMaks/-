@@ -28,7 +28,7 @@ struct SafariInbox {
     struct Fields: Codable {
         let subject, day: String
         let from, to, room, text, note: String?
-        let value, weight: Int?
+        let value, weight, period: Int?
     }
     struct Change: Codable {
         let key, kind: String
@@ -46,12 +46,15 @@ struct SafariInbox {
             else { return false }
             let parts = row.day.split(separator:"-").compactMap { Int($0) }
             guard parts.count == 3, DateComponents(year:parts[0],month:parts[1],day:parts[2]).isValidDate(in: Calendar(identifier:.gregorian)) else { return false }
-            let noTime = row.from == nil && row.to == nil && row.room == nil
+            let noTime = row.from == nil && row.to == nil && row.room == nil && row.period == nil
             let noGrade = row.value == nil && row.weight == nil && row.note == nil
             switch kind {
             case "lessons":
+                guard noGrade, row.text == nil, valid(row.room ?? "",48) else { return false }
+                if let period = row.period, !(1...15).contains(period) { return false }
+                if row.from == nil && row.to == nil { return row.period != nil }
                 guard let start = row.from, let end = row.to else { return false }
-                return noGrade && row.text == nil && clock(start) && clock(end) && start < end && valid(row.room ?? "",48)
+                return clock(start) && clock(end) && start < end
             case "tasks":
                 return noTime && noGrade && valid(row.text ?? "",4000,required:true)
             case "grades":
@@ -73,7 +76,7 @@ struct SafariInbox {
                   changes.count <= 420, Set(changes.map{ $0.kind + $0.key }).count == changes.count else { return false }
             switch status {
             case "ready": return !changes.isEmpty && changes.allSatisfy(\.allowed)
-            case "unreadable", "multiple": return changes.isEmpty
+            case "unreadable", "multiple", "layout", "undated": return changes.isEmpty
             default: return false
             }
         }

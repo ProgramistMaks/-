@@ -141,6 +141,38 @@ test("live countdown starts on demand for one active lesson or break only",()=>{
   state.holidays.push(date);assert.equal(T.bellTicket(state,when("08:35")),null);
 });
 
+test("numbered lessons appear once, without an invented countdown, reminder or Live Activity",()=>{
+  const state=T.blank();
+  state.settings.notify=true;
+  const entry={subject:"География",day:date,period:1,room:"12"};
+  state.periods=[entry,{...entry,period:2},{...entry,period:1,day:T.shift(date,1)}];
+  assert.deepEqual(T.restore(state).periods,state.periods);
+  for(const period of [0,16,"1",2.5])assert.throws(()=>T.restore({...state,periods:[{...entry,period}]}));
+  assert.throws(()=>T.restore({...state,periods:[entry,entry]}));
+  assert.equal(T.schoolCount(state,date),2);
+  assert.equal(T.nextSchoolDay(state,date),T.shift(date,1));
+  assert.equal(T.nextLesson(state,date),null);
+  assert.equal(T.bellTicket(state,when()),null);
+  assert.deepEqual(T.reminders(state,when()),[]);
+  const schedule=T.projection(state,date);
+  const view=T.widgetStatus(schedule,when());
+  assert.equal(view.status,"Без времени");
+  assert.equal(view.title,entry.subject);
+  assert.match(view.subtitle,/Урок № 1/);
+  assert.equal(view.end,null);
+  assert.equal(view.week[0].lessons,2);
+  assert.deepEqual(view.rows.map(r=>r.from),["№ 1","№ 2"]);
+  assert.ok(view.rows.every(r=>!r.past&&!r.hot));
+  state.lessons.push({...entry,period:undefined,repeat:"once",id:T.uid(),from:"09:00",to:"09:45",teacher:""});
+  const revised=T.projection(state,date);
+  assert.equal(T.schoolCount(state,date),2);
+  assert.deepEqual(T.widgetStatus(revised,when("09:10")).rows.map(r=>r.from),["09:00","№ 2"]);
+  assert.equal(T.widgetStatus(revised,when("10:10")).status,"Без времени");
+  state.lessons[0].ordinal=1;
+  state.periods=state.periods.filter(r=>r.day!==date||r.period===2);
+  assert.equal(T.schoolCount(T.restore(state),date),2);
+  assert.equal(T.dayPeriods(state,date)[0].period,2);
+});
 test("write a five-week transition oracle for the Swift widget",()=>{
   const state=T.blank();
   const names=["Литература","Биология","Английский язык","Русский язык","Физическая культура","Обществознание","Химия","Алгебра","Информатика"];
@@ -150,6 +182,8 @@ test("write a five-week transition oracle for the Swift widget",()=>{
       room:i%4?String(300+i):"",repeat:i===8?"even":"week",skip:i===4?[T.shift(d,7)]:[]});
   }
   state.holidays.push(T.shift(date,14),T.shift(date,22));
+  state.periods=[{subject:"Музыка",day:T.shift(date,2),period:2,room:"А"},
+    {subject:"География",day:T.shift(date,7),period:10,room:"212"}];
   state.settings.widgetTasks=true;
   state.tasks=Array.from({length:6},(_,i)=>({id:T.uid(),day:T.shift(date,i+1),subject:"Предмет "+i,done:false,star:i===1,text:"Упражнение"}));
   const schedule=T.projection(state,date),cases=[];
@@ -157,6 +191,7 @@ test("write a five-week transition oracle for the Swift widget",()=>{
     const key=T.shift(date,i),items=schedule.days.find(d=>d.date===key)?.lessons||[];
     const checks=new Set([0,5,7*3600+22,15*3600,86399]);
     for(const lesson of items){
+      if(lesson.period)continue;
       for(const field of ["from","to"])for(const delta of [-1,0,1])checks.add(60*T.minutes(lesson[field])+delta);
     }
     for(const second of checks){

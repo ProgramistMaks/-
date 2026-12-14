@@ -38,6 +38,11 @@ private struct Matrix: Decodable {
         func at(_ h: String) -> Date { f.date(from: "2026-12-10T\(h):00+03:00")! }
         let intro = SchoolPlan.Lesson(subject: "Алгебра", from: "08:30", to: "09:15", room: "101")
         let lab = SchoolPlan.Lesson(subject: "Физика", from: "09:25", to: "10:10", room: "202")
+        let numbered = SchoolPlan.Lesson(subject: "История", from: "", to: "", room: "12", period: 2)
+        let noBells = SchoolPlan(accent: "#c9b9ff", days: [.init(date: "2026-12-10", lessons: [numbered])], tasks: nil)
+        let view = noBells.status(at: at("10:45"), calendar: calendar)
+        precondition(view.label == "Без времени" && view.title == "История" && view.subtitle.contains("Урок № 2"))
+        precondition(view.agenda?.lessons.first?.timeLabel == "№ 2" && view.active == nil && view.end == nil && view.index == nil)
         let t = SchoolPlan.Assignment(day: "2026-12-11", subject: "История", star: true)
         let plan = SchoolPlan(accent: "#c9b9ff", days: [.init(date: "2026-12-10", lessons: [intro, lab]),
             .init(date: "2026-12-11", lessons: [intro]), .init(date: "2026-12-12", lessons: [])], tasks: [t])

@@ -17,7 +17,7 @@ async function update(){
   present(data);
   // Safari can open the popup as it grants permission, before the first
   // message from the web page. Refresh only while that first read settles.
-  if(++attempt<5&&(!data||["waiting","connected","unreadable","unavailable"].includes(data.status)||
+  if(++attempt<5&&(!data||["waiting","connected","unreadable","layout","undated","unavailable"].includes(data.status)||
       data.status==="ready"&&!data.pending))timer=setTimeout(update,attempt<3?800:1700);
 }
 function present(data){
@@ -25,7 +25,9 @@ const messages={
   off:["Перенос выключен","В «Такте» открой «Моя школа» и включи перенос из СГО."],
   waiting:["Жду дневник","Разреши доступ к sgo.volganet.ru и открой страницу с датой и уроками в обычной вкладке Safari."],
   connected:["Safari на связи","Открой раздел «Дневник» или «Расписание». Нужна страница с датами и предметами."],
-  unreadable:["Записи не найдены","Проверь, видны ли на странице дата, предметы и записи. Для расписания нужно время начала и конца уроков."],
+  layout:["Не вижу строк дневника","Открой неделю с предметами. Если они уже на экране, попробуй в меню Safari запросить настольную версию сайта."],
+  undated:["Не вижу дату уроков","Открой день или неделю с датами. Без даты записи не сохраняются."],
+  unreadable:["Записи не найдены","Проверь, видны ли на странице дата, предметы и записи. Для расписания нужны номера уроков или время звонков."],
   multiple:["Выбери ученика","На странице несколько учеников. Открой дневник одного ученика."],
   mismatch:["Другой профиль","Чтобы не смешивать записи, открой тот же профиль Safari и дневник того же ученика."],
   full:["Открой «Такт»","Сначала дождись сохранения уже найденных записей, затем обнови страницу."],

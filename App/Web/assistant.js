@@ -73,6 +73,7 @@ function answer(state,query,now=new Date()) {
   const date=q.match(/\b\d{1,2}\.\d{1,2}(?:\.\d{4})?\b/);
   if(date)on=T.parseDay(date[0],today)||on;
   const rows=dayLessons(state,on||today).filter(filter);
+  const untimed=T.dayPeriods(state,on||today).filter(filter);
   const pretty=day=>labelDate(day,today);
   const room=l=>l.room?" · "+T.roomName(l.room):"";
   const item=l=>l.from+"–"+l.to+"  "+l.subject+room(l);
@@ -104,9 +105,20 @@ function answer(state,query,now=new Date()) {
   if(/следующ|ближайш|когда |сейчас|звонк|перемен/.test(q)&&!/конч|конец|конца|законч|начнут|начало/.test(q)&&!on){
     const future=dayLessons(state,today).find(l=>filter(l)&&T.minutes(l.from)>now.getHours()*60+now.getMinutes());
     const next=future?{day:today,lesson:future}:T.nextLesson(state,today,subject);
+    if(!future&&untimed.length)return result("Сегодня есть уроки без времени звонков. По их номерам нельзя определить, какой идёт сейчас.","tab:lessons","Всё расписание");
+    const day=state.periods?.length?T.nextSchoolDay(state,today,subject):"";
+    if(!future&&day&&(!next||day<next.day)){
+      const slot=T.dayPeriods(state,day).find(filter);
+      if(slot)return {...result(pretty(day)+" · урок № "+slot.period+" · "+slot.subject+room(slot)+". Время не указано.","tab:lessons","К расписанию"),day};
+    }
     return next?{...result(pretty(next.day)+" · "+item(next.lesson),"tab:lessons","К расписанию"),day:next.day}:result("В расписании нет подходящего урока.","new:lessons","Добавить урок");
   }
   if(/урок|распис|кабинет|конч|занят|школ|начало|идти|первый/.test(q)||subject||on){
+    if(untimed.length){
+      const detail=untimed.map(l=>"№ "+l.period+"  "+l.subject+room(l)).join("\n");
+      return result(pretty(on||today)+" · "+T.lessonCount(rows.length+untimed.length)+"\n"+
+        (rows.length?rows.map(item).join("\n")+"\n":"")+"Без времени звонков\n"+detail,"tab:lessons","Все уроки");
+    }
     if(!rows.length)return result(pretty(on||today)+(subject?" · "+subject:"")+" — уроков в дневнике нет.","tab:lessons","К расписанию");
     if(/конч|конец|конца|законч/.test(q))return result(pretty(on||today)+" · последний звонок в "+rows.at(-1).to+".\n"+item(rows.at(-1)),"tab:lessons","Все уроки");
     return result(pretty(on||today)+" · "+T.lessonCount(rows.length)+"\n"+rows.map(item).join("\n"),"tab:lessons","Все уроки");
