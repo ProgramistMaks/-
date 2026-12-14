@@ -44,6 +44,7 @@ def binary(data, widget, require_duo, with_widget=False):
         require(b"https://www.gosuslugi.ru/school/schedule" in data, "Unexpected school portal")
         require(b"Takt-smoke.json" not in data, "Simulator channel in device binary")
         if require_duo:
+            require("CoreGraphics" in libs, "Missing geometry framework")
             require(b"reservedRegionsOfKind:" in data and b"divisionRegionKind" in data, "No reserved-region support")
     return version(sdk)
 

@@ -53,7 +53,7 @@ if smoke:
     page.write_text(page.read_text().replace("</head>",'  <script defer src="simulator.js"></script>\n</head>'))
     shutil.copyfile("Tests/simulator.js",app/"Web"/"simulator.js")
 entry=app/"Takt"
-frameworks=["Foundation","UIKit","CoreFoundation","WebKit","PhotosUI","Vision","SafariServices","LocalAuthentication","UserNotifications"]
+frameworks=["Foundation","UIKit","CoreFoundation","CoreGraphics","WebKit","PhotosUI","Vision","SafariServices","LocalAuthentication","UserNotifications"]
 flags=["-fobjc-arc","-fblocks","-Os","-Wall","-Wextra","-Wno-unused-parameter","-Wno-deprecated-declarations"]
 if smoke:flags.append("-DTAKT_SMOKE=1")
 if portable:
