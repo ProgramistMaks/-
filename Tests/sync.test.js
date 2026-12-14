@@ -191,3 +191,13 @@ test("a new authorization invalidates the response belonging to the former user"
   assert.equal(store.state.diary.grades[0].value,3);
   assert.equal(store.state.diary.lessons.length,0);
 });
+test("cancelling a large initial transfer during normalization never publishes a partial diary",async()=>{
+  const controller=new AbortController();
+  const local=blank();
+  const input=packet(...Array.from({length:450},(_,i)=>task({text:"Тема "+i},"key_"+i)));
+  const result=reconcile(local,scope,input,controller.signal);
+  controller.abort();
+  await assert.rejects(result,/завершено/);
+  assert.deepEqual(local,blank());
+  await assert.rejects(reconcile(local,scope,input,controller.signal),/завершено/);
+});

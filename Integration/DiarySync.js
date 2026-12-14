@@ -20,6 +20,7 @@ const only=(o,keys)=>object(o)&&Object.keys(o).every(k=>keys.includes(k));
 const validKey=k=>typeof k==="string"&&/^[A-Za-z0-9_-]{1,90}$/.test(k);
 const identity=(kind,key)=>kind+":"+key;
 const encoder=new TextEncoder();
+const hex=Array.from({length:256},(_,i)=>i.toString(16).padStart(2,"0"));
 const malformed="Некорректные данные дневника. Изменения не сохранены.";
 const wrongAccount="Данные другого ученика нельзя объединять с этим дневником.";
 const cancelled="Подключение к дневнику завершено.";
@@ -34,7 +35,7 @@ function content(kind,row){
 }
 async function digest(normal){
   const bytes=await globalThis.crypto.subtle.digest("SHA-256",encoder.encode(normal));
-  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+  return Array.from(new Uint8Array(bytes),b=>hex[b]).join("");
 }
 function checkScope(link,scope){
   check(validKey(scope),malformed);
@@ -59,7 +60,7 @@ function decodeLink(link,scope,rows){
 }
 function checkedChanges(batch){
   check(only(batch,["scope","changes"])&&Array.isArray(batch.changes)&&batch.changes.length<=2*total,malformed);
-  const keys=new Set();
+  const keys=new Set(),sizes={lessons:0,tasks:0,grades:0};
   return batch.changes.map(change=>{
     check(object(change)&&hasKind(change.kind)&&validKey(change.key),malformed);
     const {kind,key}=change;
@@ -72,6 +73,7 @@ function checkedChanges(batch){
       return {kind,key,label,removed:true};
     }
     check(only(change,["kind","key","row"])&&only(change.row,fields[kind]),malformed);
+    check(++sizes[kind]<=limits[kind],malformed);
     const row={...change.row,id:"pending"};
     if(kind==="tasks")Object.assign(row,{done:false,star:false});
     if(kind==="lessons")row.repeat="once";
@@ -82,7 +84,8 @@ function checkedChanges(batch){
 
 // Never edit the original. The new diary and the index have to be committed
 // in the same protected, atomic write by the iOS persistence layer.
-async function reconcile(local,scope,batch){
+async function reconcile(local,scope,batch,signal){
+  check(!signal?.aborted,cancelled);
   check(object(local)&&object(batch),malformed);
   checkScope(local.link,scope);
   check(batch.scope===scope,wrongAccount);
@@ -113,40 +116,66 @@ async function reconcile(local,scope,batch){
     return [...sameDay,...repeats].find(other=>!claimed.has(other.id)&&T.occurs(other,row.day)&&
       other.from<row.to&&other.to>row.from);
   }
+  // Keep the number of WebCrypto calls in flight bounded. Digest identical
+  // local and received content only once per row. Only the index is persisted.
+  let slice=performance.now();
+  for(let offset=0;offset<changes.length;offset+=32){
+    check(!signal?.aborted,cancelled);
+    // Allow cancellation and user input between groups on a long first pull.
+    if(performance.now()-slice>9){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      check(!signal?.aborted,cancelled);
+      slice=performance.now();
+    }
+    await Promise.all(changes.slice(offset,offset+32).map(async ch=>{
+      const ref=known.get(ch.label);
+      const old=ref&&rows[ch.kind].get(ref.id);
+      if(ch.row)ch.normal=content(ch.kind,ch.row);
+      if(old)ch.previous=content(ch.kind,old);
+      if(ch.row)ch.nextHash=await digest(ch.normal);
+      if(old)ch.oldHash=ch.normal===ch.previous?ch.nextHash:await digest(ch.previous);
+    }));
+  }
+  check(!signal?.aborted,cancelled);
   // Existing local matches can be linked once each. Two identical marks from
   // separate pieces of schoolwork have different keys and must both survive.
-  for(const {kind,label,removed} of changes){
+  for(const {kind,label,removed,oldHash} of changes){
     if(!removed)continue;
     const ref=known.get(label);
     if(!ref){count.unchanged++;continue;}
     const r=rows[kind].get(ref.id);
-    if(r&&ref.created&&!r.done&&!r.star&&await digest(content(kind,r))===ref.hash){
+    if(r&&ref.created&&!r.done&&!r.star&&oldHash===ref.hash){
       rows[kind].delete(ref.id);count.removed++;
     }else count.detached++;
     known.delete(label);
   }
+  let position=0;
   for(const ch of changes){
+    if(++position%64===0&&performance.now()-slice>9){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      check(!signal?.aborted,cancelled);
+      slice=performance.now();
+    }
     if(ch.removed)continue;
     const {kind,key,label,row}=ch;
-    const canonical=content(kind,row);
+    const canonical=ch.normal;
     const ref=known.get(label);
     if(ref){
       const old=rows[kind].get(ref.id);
       if(!old){count.conflicts++;continue;}
-      const text=content(kind,old);
-      if(text===canonical){
+      if(ch.previous===canonical){
         // A conflict may have resolved itself since the last read.
-        const hash=await digest(text);
+        const hash=ch.nextHash;
         if(hash!==ref.hash){ref.hash=hash;count.matched++;}
         else count.unchanged++;
         continue;
       }
-      if(await digest(text)!==ref.hash){count.conflicts++;continue;}
+      if(ch.oldHash!==ref.hash){count.conflicts++;continue;}
       if(kind==="lessons"&&collides(row)){count.conflicts++;continue;}
       row.id=ref.id;
       if(kind==="tasks"){row.done=old.done;row.star=old.star;}
       rows[kind].set(ref.id,row);
-      ref.hash=await digest(canonical);
+      ref.hash=ch.nextHash;
       count.updated++;
     }else{
       const existing=available.get(canonical)?.pop();
@@ -160,7 +189,7 @@ async function reconcile(local,scope,batch){
         }
       }
       const id=existing||T.uid();
-      check(!claimed.has(id),malformed);
+      check(validKey(id)&&!claimed.has(id),malformed);
       if(existing)count.matched++;
       else{
         check(kinds.every(k=>!rows[k].has(id)),malformed);
@@ -168,7 +197,7 @@ async function reconcile(local,scope,batch){
         rows[kind].set(id,row);count.added++;
       }
       claimed.add(id);
-      known.set(label,{kind,key,id,hash:await digest(canonical),created:!existing});
+      known.set(label,{kind,key,id,hash:ch.nextHash,created:!existing});
     }
   }
   const link={version:1,scope,records:Array.from(known.values())};
@@ -177,7 +206,9 @@ async function reconcile(local,scope,batch){
     check(rows[k].size<=limits[k],malformed);
     diary[k]=Array.from(rows[k].values());
   }
-  const value={diary:T.restore(diary),link};
+  // Local rows were cleaned by restore above. Every new row was cleaned by
+  // checkedChanges, and generated IDs are checked across all three categories.
+  const value={diary,link};
   check(encoder.encode(JSON.stringify(value)).length<=8388608,"Недостаточно места в дневнике для обновления.");
   return {value,count,changed:local.link==null||Object.keys(count).some(k=>k!=="unchanged"&&k!=="conflicts"&&count[k]>0)};
 }
@@ -207,7 +238,7 @@ function coordinator(storage){
     for(let i=0;i<3;i++){
       const latest=await storage.load();
       ensure(s);
-      const result=await reconcile(latest.value,s.scope,batch);
+      const result=await reconcile(latest.value,s.scope,batch,signal);
       ensure(s);
       if(!result.changed)return result.count;
       if(await storage.commit(latest.revision,result.value,signal)){
