@@ -18,7 +18,7 @@ struct SchoolPlan: Codable, Equatable, Sendable {
             }
         }
         var detail: String {
-            room.isEmpty ? "\(from) – \(to)" : "\(from) – \(to)  ·  каб. \(room)"
+            room.isEmpty ? "\(from) – \(to)" : "\(from) – \(to)  ·  \(roomName(room))"
         }
     }
     struct Day: Codable, Equatable, Sendable {
@@ -122,7 +122,7 @@ struct SchoolPlan: Codable, Equatable, Sendable {
         }
         var subtitle: String {
             if let active { return active.detail }
-            if let next { return "\(nextLabel) в \(next.from)" + (next.room.isEmpty ? "" : " · каб. \(next.room)") }
+            if let next { return "\(nextLabel) в \(next.from)" + (next.room.isEmpty ? "" : " · \(roomName(next.room))") }
             switch phase {
             case .disabled: return "Включи виджет в настройках"
             case .stale: return "Открой приложение"

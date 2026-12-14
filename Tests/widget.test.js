@@ -171,3 +171,11 @@ test("write a five-week transition oracle for the Swift widget",()=>{
   const fs=require("node:fs");fs.mkdirSync("build",{recursive:true});
   fs.writeFileSync("build/transition-fixture.json",JSON.stringify({schedule,cases}));
 });
+test("locations in widget and reminders distinguish classrooms and named places",()=>{
+  assert.equal(T.roomName("Б-12"),"каб. Б-12");
+  assert.equal(T.roomName("314",true),"Каб. 314");
+  assert.equal(T.roomName("спортзал",true),"Спортзал");
+  assert.equal(T.roomName("актовый зал"),"актовый зал");
+  const p=plan(false);p.days[0].lessons[0].room="спортзал";
+  assert.equal(T.widgetStatus(p,T.localDate(date,"08:33")).subtitle,"08:30 – 09:15 · спортзал");
+});

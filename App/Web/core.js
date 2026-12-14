@@ -210,7 +210,7 @@ function reminders(state,now=new Date()) {
       const d=shift(dayKey(now),i);
       for(const l of dayLessons(state,d)){
         push("lesson-"+d+l.id,localDate(d,l.from).getTime()-state.settings.alertLead*60000,l.subject,
-          "В "+l.from+(l.room?" · каб. "+l.room:""),"lessons");
+          "В "+l.from+(l.room?" · "+roomName(l.room):""),"lessons");
       }
     }
   }
@@ -221,6 +221,13 @@ function reminders(state,now=new Date()) {
   }
   return result.sort((a,b)=>a.when-b.when).slice(0,60);
 }
-const api={pad,weekdays,fullDays,months,dayKey,localDate,isDay,shift,diff,weekday,monday,week,isTime,minutes,hhmm,upper,monthDay,labelDate,plural,lessonCount,taskCount,uid,norm,clamp,fixed,blocks,repeats,accents,effects,blank,occurs,dayLessons,overlap,conflict,nextLesson,current,remaining,active,sortTasks,average,requiredFives,group,subjects,check,cleanRow,restore,reminders};
+// Keep named places distinct from numbered classrooms. This function is also exported to Scriptable.
+function roomName(room,capital=false){
+  if(!room)return "";
+  const number=/^(?:[а-яa-z]{0,3}[- ]?)?\d{1,5}(?:[-/.]?\d{1,4})?[а-яa-z]?$/iu.test(room);
+  if(number)return (capital?"Каб. ":"каб. ")+room;
+  return capital?room[0].toUpperCase()+room.slice(1):room;
+}
+const api={roomName,pad,weekdays,fullDays,months,dayKey,localDate,isDay,shift,diff,weekday,monday,week,isTime,minutes,hhmm,upper,monthDay,labelDate,plural,lessonCount,taskCount,uid,norm,clamp,fixed,blocks,repeats,accents,effects,blank,occurs,dayLessons,overlap,conflict,nextLesson,current,remaining,active,sortTasks,average,requiredFives,group,subjects,check,cleanRow,restore,reminders};
 global.Takt=api;if(typeof module!=="undefined")module.exports=api;
 })(globalThis);

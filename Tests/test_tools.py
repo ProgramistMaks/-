@@ -30,6 +30,12 @@ class ToolTests(unittest.TestCase):
         self.assertIn('const PORTAL="'+portal+'";',app)
         self.assertIn('NSString *const Portal=@"'+portal+'";',native)
         self.assertIn("SFSafariViewController",native)
+        portal_branch=native.split('Equal(action,@"portal")',1)[1].split('Equal(action,@"lock")',1)[0]
+        self.assertIn("UIApplicationOpenURLOptionUniversalLinksOnly:@YES",portal_branch)
+        self.assertIn("openURL:url options:[NSDictionary dictionary]",portal_branch)
+        self.assertIn("[NSURL URLWithString:Portal]",portal_branch)
+        self.assertNotIn('d[@"url"]',portal_branch)
+        self.assertNotIn('self.web load',portal_branch)
         self.assertNotIn("input type=\"password\"",app)
     def test_no_simulator_resources_in_web_app(self):
         js=(ROOT/"App/Web/index.html").read_text()

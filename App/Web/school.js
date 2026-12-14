@@ -7,14 +7,23 @@ const {check,cleanRow,uid,isDay,dayKey,parseDay,norm,weekday}=T;
 const kinds=["lessons","tasks","grades"];
 const empty=/^(?:[—–-]+|нет|не задано|без (?:д\/?з|домашнего задания)|отсутствует|не выставлена)$/iu;
 const gradeLabel=/^(?:отметк[аи]|оценк[аи]|балл)\s*(?:[:·–—-]\s*|\s+|$)/iu;
-const taskLabel=/^(?:домашн(?:ее|ие)\s+задани[ея]|задано|на дом|д[/. ]?з\.?)(?:\s*[:·–—-]\s*|\s+|$)/iu;
+const taskLabel=/^(?:задание(?=\s*[:·–—-]|$)|домашн(?:ее|ие)\s+задани[ея]|задано|на дом|д[/. ]?з\.?)(?:\s*[:·–—-]\s*|\s+|$)/iu;
 const roomLabel=/^(?:каб(?:инет)?\.?|ауд(?:итория)?\.?)\s*[:№#]?\s*([\p{L}\d.-][\p{L}\d .-]{0,46})$/iu;
 const range=/\b([0-2]?\d)[:.](\d\d)\s*(?:[-‐−‑–—→]|до|\s)\s*([0-2]?\d)[:.](\d\d)\b/iu;
 const isTimeLine=s=>/^\d\d?[:.]\d\d$/.test(s);
 const weekdayStart=/^(?:пн|вт|ср|чт|пт|сб|вс|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье)[,. ]+\s*/iu;
 const looksDate=s=>/^(?:\d\d?[./]\d\d?(?:[./]\d{2,4})?|\d{4}-\d\d-\d\d|\d\d?\s+(?:янв|фев|мар|апр|мая|июн|июл|авг|сен|окт|ноя|дек)[а-я]*\.?(?:\s+\d{4})?)$/iu.test(s.replace(weekdayStart,""));
 const noise=/^(?:расписание|дневник|оценки за день|госуслуги(?: моя школа)?|моя школа|сетевой город(?:\. образование)?\.?|расписание (?:на день|уроков)|успеваемость|учёба|учеба|главная|профиль|меню|ещё|еще|назад|подробнее|готово|показать все|свернуть|перемена(?:\s*·?\s*\d+\s*мин\.?)?)$/iu;
-const noSubject=s=>!s||s.length>72||!/[\p{L}]/u.test(s)||isTimeLine(s)||range.test(s)||taskLabel.test(s)||gradeLabel.test(s)||noise.test(s)||roomLabel.test(s)||/^(?:https?:|[-+=@#]|телефон|пароль|код подтверждения|отправитель|учитель[: ])/iu.test(s);
+// Account chrome, date strips and class statistics are never school records.
+const newPage=/^—\s*(?:снимок(?:\s+\d+)?|следующий документ)\s*—$/iu;
+const attachment=/^(?:материалы от учителя|образовательный контент|статистика по классу|после школы|новое событие|вложения)(?:\s+закрыть)?$/iu;
+const detailDate=/^(?:оценка\s+)?получена\s+|^на\s+(?=(?:завтра|сегодня|вчера)(?:[, ]|$)|\d)/iu;
+const workType=/^(?:(?:контрольная|практическая|лабораторная|самостоятельная|диагностическая|домашняя|классная|проверочная|письменная|итоговая|тестовая) работа|работа на уроке|тест|ответ на уроке|устный ответ|диктант|сочинение|проект|диктант с заданием|зач[ёе]т|изложение|опрос|реферат|домашнее задание|ответ у доски|доклад)$/iu;
+const placeOnly=/^(?:спортзал|спортивный зал|актовый зал|стадион|бассейн|библиотека|мастерская)$/iu;
+const stripCell=/^(?:[0-3]?\d(?:\s+|$))?(?:пн|вт|ср|чт|пт|сб|вс)$/iu;
+const stripDigit=/^(?:[1-9]|[12]\d|3[01])$/;
+const controls=/^(?:сейчас|закрыть|перемена[ ,·]+сейчас|все уроки|новое событие|расписание на сегодня|расписание на завтра|домашние задания|оценки|уже сделано|на неделю|на день|выполнено|не выполнено|отметить выполненным|(?:[1-9]|[12]\d|3[01])(?:\s+(?:[1-9]|[12]\d|3[01])){2,6}|(?:пн|вт|ср|чт|пт|сб|вс)(?:\s+(?:пн|вт|ср|чт|пт|сб|вс)){2,6})$/iu;
+const noSubject=s=>controls.test(s)||newPage.test(s)||attachment.test(s)||placeOnly.test(s)||detailDate.test(s)||!s||s.length>72||!/[\p{L}]/u.test(s)||isTimeLine(s)||range.test(s)||taskLabel.test(s)||gradeLabel.test(s)||noise.test(s)||roomLabel.test(s)||/^(?:https?:|[-+=@#]|телефон|пароль|код подтверждения|отправитель|учитель[: ])/iu.test(s);
 const clean=s=>s.replace(/[\u00A0\u202F]/g," ").replace(/[\u200B\u200E\u200F]/g,"").trim();
 const columns=[
  ["day",/^(?:дата(?: урока)?|день)$/],["subject",/^(?:предмет|учебный предмет|дисциплина|название предмета|предмет и учитель)$/],
@@ -57,7 +66,7 @@ function splitCells(line,table){
   return row;
 }
 const normalizeDate=(s,base,today)=>{
-  const d=clean(s).replace(/^(?:дата\s*:\s*|(?:сегодня|вчера|завтра)[ ,·]+(?=\d))/iu,"");
+  const d=clean(s).replace(detailDate,"").replace(/^(?:дата\s*:\s*|(?:сегодня|вчера|завтра)[ ,·]+(?=\d))/iu,"");
   return parseDay(d,base,today)||parseDay(d.replace(/[, ]+(?:пн|вт|ср|чт|пт|сб|вс|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье)$/iu,""),base,today);
 };
 function build(state,text,base,today=dayKey()){
@@ -67,7 +76,7 @@ function build(state,text,base,today=dayKey()){
   check(lines.length<=1500,"Выбери не больше 1500 строк.");
   const buckets={lessons:[],tasks:[],grades:[]},issues=[],seen=new Set();
   const issue=(line,message)=>issues.push({line:line.slice(0,240),message});
-  let duplicates=0,day=base,table=null,card=null;
+  let duplicates=0,day=base,table=null,card=null,skip=false,markDetail=false;
   function accept(r,label){
     const subject=clean(r.subject||"");
     const date=r.day||day;
@@ -118,6 +127,17 @@ function build(state,text,base,today=dayKey()){
     const raw=lines[i],line=clean(raw);
     try{
       check(line.length<=6000,"Раздели слишком длинную строку.");
+      const next=clean(lines[i+1]||""),after=clean(lines[i+2]||"");
+      if(newPage.test(line)){
+        flush();day=base;table=null;skip=markDetail=false;continue;
+      }
+      if(attachment.test(line)){
+        flush();skip=true;markDetail=false;continue;
+      }
+      if(skip){
+        if(!detailDate.test(line)&&!looksDate(line)&&!/^расписание$/iu.test(line)&&!header(line))continue;
+        skip=false;
+      }
       const cols=header(line);
       if(cols){flush();table=cols;continue;}
       if(table&&raw.includes(table.sep)){
@@ -129,13 +149,36 @@ function build(state,text,base,today=dayKey()){
         }
         accept(row,line);continue;
       }
-      const next=clean(lines[i+1]||""),after=clean(lines[i+2]||"");
-      if(noise.test(line))continue;
-      const isClock=isTimeLine(line)&&(isTimeLine(next)||isTimeLine(after)&&!noSubject(next));
+      if(noise.test(line)||controls.test(line))continue;
+      if(stripDigit.test(line)&&stripCell.test(next)){
+        while(stripDigit.test(clean(lines[i]||""))&&stripCell.test(clean(lines[i+1]||"")))i+=2;
+        if(!/^сегодня$/iu.test(clean(lines[i]||"")))i--;
+        continue;
+      }
+      if(stripCell.test(line)&&(/\d/u.test(line)||stripCell.test(next))){
+        while(stripCell.test(clean(lines[i]||"")))i++;
+        if(!/^сегодня$/iu.test(clean(lines[i]||"")))i--;
+        continue;
+      }
+      // A time in the status bar commonly precedes a heading or date on a screenshot.
+      if(/^\d\d?:\d\d$/.test(line)&&(noise.test(next)||detailDate.test(next)||looksDate(next)))continue;
+      const dateThenTime=looksDate(line)&&next.includes(":")&&isTimeLine(next)&&normalizeDate(line,base,today);
+      const isClock=!dateThenTime&&isTimeLine(line)&&(isTimeLine(next)||isTimeLine(after)&&!noSubject(next));
       const d=!isClock&&normalizeDate(line,base,today);
-      if(d||!isClock&&looksDate(line)){
+      if(d||!isClock&&(looksDate(line)||detailDate.test(line))){
         flush();day=d||null;
+        markDetail=/^(?:оценка\s+)?получена\s+/iu.test(line);
         check(day,"Такой даты нет. Проверь заголовок.");continue;
+      }
+      if(markDetail&&!noSubject(line)&&workType.test(next)&&/^[1-5]$/u.test(after)){
+        // Only a detailed mark, with its own heading and type of work, may use
+        // an unlabelled number as the weight. A class histogram never qualifies.
+        flush();markDetail=false;
+        const w=clean(lines[i+3]||"").replace(/^вес\s*[:=]?\s*/iu,"");
+        const weight=/^(?:10|[1-9])$/u.test(w)?w:"";
+        accept({subject:line,day,grade:after,weight},line);
+        i+=weight?3:2;
+        continue;
       }
       if(/^(?:урок\s*)?\d{1,2}(?:[- ]?й)?(?:\s*урок)?[.)]?$/iu.test(line)&&(range.test(next)||isTimeLine(next)))continue;
       if(gradeLabel.test(line)||taskLabel.test(line)||roomLabel.test(line)||/^задано на/iu.test(line)){
@@ -150,8 +193,21 @@ function build(state,text,base,today=dayKey()){
           check(card.due,"Проверь дату задания.");
         }else if(taskLabel.test(line)){
           let v=line.replace(taskLabel,"");
-          if(!v&&next&&!range.test(next)&&!normalizeDate(next,base,today)&&!gradeLabel.test(next)&&!roomLabel.test(next)&&!noise.test(next))v=clean(lines[++i]);
+          if(!v&&next&&!range.test(next)&&!normalizeDate(next,base,today)&&!gradeLabel.test(next)&&!roomLabel.test(next)&&!noise.test(next)&&!attachment.test(next)&&!newPage.test(next)&&!controls.test(next))v=clean(lines[++i]);
           check(v,"Не вижу текст задания.");
+          if(/^задание\s*:?$/iu.test(line)){
+            // Keep wrapped lines on a single assignment. Leave a following card intact.
+            const parts=[v];
+            while(i+1<lines.length&&parts.length<32){
+              const value=clean(lines[i+1]),following=clean(lines[i+2]||"");
+              if(noise.test(value)||controls.test(value)||newPage.test(value)||attachment.test(value)||detailDate.test(value)||
+                 looksDate(value)||normalizeDate(value,base,today)||range.test(value)||isTimeLine(value)||gradeLabel.test(value)||
+                 taskLabel.test(value)||roomLabel.test(value)||taskLabel.test(following)||gradeLabel.test(following)||
+                 range.test(following)||/^(?:https?:|[-+=@#]|телефон|пароль|код подтверждения|отправитель|учитель[: ])/iu.test(value))break;
+              parts.push(value);i++;
+            }
+            v=parts.join(" ");
+          }
           card.task=card.task?card.task+"\n"+v:v;
         }else card.room=line.match(roomLabel)[1];
         continue;
@@ -161,7 +217,9 @@ function build(state,text,base,today=dayKey()){
         if(isTimeLine(next)){v=line+"–"+next;i++;}
         else{v=line+"–"+after+" "+next;i+=2;}
       }
-      if(!range.test(v)&&!noSubject(v)&&(range.test(next)&&next.match(range)[0]===next||isTimeLine(next)&&isTimeLine(after))){
+      const suffix=next.replace(range,"").replace(/^[ |;:·–—-]+|[ |;:·–—-]+$/g,"").trim();
+      const nextHasTime=range.test(next)&&(!suffix||roomLabel.test(suffix)||placeOnly.test(suffix)||/^\d{2,4}[а-яa-z]?$/iu.test(suffix));
+      if(!range.test(v)&&!noSubject(v)&&(nextHasTime||isTimeLine(next)&&isTimeLine(after))){
         v+=" "+next;i++;
         if(isTimeLine(next)){v+="–"+after;i++;}
       }
@@ -172,11 +230,14 @@ function build(state,text,base,today=dayKey()){
           check(!noSubject(candidate)&&!normalizeDate(candidate,base,today),"Не вижу предмет рядом со временем.");
           title=candidate;i++;
         }
-        const room=title.match(/(?:\s+|\s*[,|;·]\s*)(?:(?:каб(?:инет)?\.?|ауд\.?)\s*[:№#]?\s*)?(\d{1,4}[а-яa-z]?|спортзал)$/iu);
+        const room=title.match(/(?:\s+|\s*[,|;·]\s*)(?:(?:каб(?:инет)?\.?|ауд\.?)\s*[:№#]?\s*)?(\d{1,4}[а-яa-z]?|спортзал|спортивный зал|актовый зал|стадион|бассейн|библиотека|мастерская)$/iu);
         if(room)title=title.slice(0,room.index).trim().replace(/^[ |;:–—-]+|[ |;:–—-]+$/g,"");
         title=title.replace(/^\d{1,2}[).]\s+/u,"").replace(/\s+/g," ");
         check(!noSubject(title),"Уточни предмет.");
         flush();table=null;card={subject:title,day,time:v.match(range)[0],room:room?.[1]||""};continue;
+      }
+      if(card?.time&&!card.room&&(placeOnly.test(line)||/^\d{3,4}[а-яa-z]?$/iu.test(line))){
+        card.room=line;continue;
       }
       const labeled=v.replace(/^предмет\s*:\s*/iu,"").replace(/:$/,"");
       if(!noSubject(labeled)&&(taskLabel.test(next)||gradeLabel.test(next))){

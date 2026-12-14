@@ -31,6 +31,32 @@ final class TaktInspection: NSObject {
         return SchoolPlan(accent: "#c9b9ff", days: days, tasks: tasks ? work : nil)
     }
 
+    // A legible synthetic Russian fixture, generated on this disposable simulator.
+    // It goes through the same NSData -> Apple Vision path as a selected screenshot.
+    @objc static func sampleScreen() -> Data? {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=3
+        format.opaque=true
+        let box=CGRect(x:0,y:0,width:390,height:478)
+        let renderer=UIGraphicsImageRenderer(bounds:box,format:format)
+        return renderer.pngData { context in
+            UIColor.white.setFill()
+            context.fill(box)
+            let lines: [(String, CGFloat, CGFloat, UIFont.Weight)] = [
+                ("Расписание", 35, 22, .semibold),
+                ("Физика", 128, 24, .bold),
+                ("08:30–09:15", 173, 21, .regular),
+                ("Каб. 103", 219, 21, .regular),
+                ("Домашнее задание", 319, 19, .semibold),
+                ("Повторить главу", 360, 20, .regular)
+            ]
+            for (line,y,size,weight) in lines {
+                (line as NSString).draw(at:CGPoint(x:26,y:y),
+                    withAttributes:[.font:UIFont.systemFont(ofSize:size,weight:weight),.foregroundColor:UIColor.black])
+            }
+        }
+    }
+
     @objc static func collect() -> [String:Any] {
         let now = Date()
         let stored = Provider().read()

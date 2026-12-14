@@ -179,6 +179,7 @@ extern NSString *const UIAccessibilityReduceTransparencyStatusDidChangeNotificat
 + (instancetype)sharedApplication;
 - (void)openURL:(NSURL *)u options:(NSDictionary *)d completionHandler:(void (^)(BOOL))h;
 @end
+extern NSString *const UIApplicationOpenURLOptionUniversalLinksOnly;
 extern int UIApplicationMain(int,char **,NSString *,NSString *);
 @interface UIActivityViewController:UIViewController
 - (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray *)apps;

@@ -52,7 +52,7 @@ function draft(state,text,today){
   const row=parsed.rows[0];
   if(kind==="tasks")row.star=!!command[1];
   if(kind==="grades"&&row.day>today)return {text:"Проверь дату оценки."};
-  const description=kind==="tasks"?row.text:kind==="grades"?"Оценка "+row.value+" · вес "+row.weight:row.from+"–"+row.to+(row.room?" · каб. "+row.room:"");
+  const description=kind==="tasks"?row.text:kind==="grades"?"Оценка "+row.value+" · вес "+row.weight:row.from+"–"+row.to+(row.room?" · "+T.roomName(row.room):"");
   const conflict=kind==="lessons"&&T.conflict(state,row);
   return {text:"Черновик · "+labelDate(row.day,today)+"\n"+row.subject+" · "+description+
     (conflict?"\nВ это время уже есть «"+conflict.subject+"». Измени время перед сохранением.":""),
@@ -74,7 +74,7 @@ function answer(state,query,now=new Date()) {
   if(date)on=T.parseDay(date[0],today)||on;
   const rows=dayLessons(state,on||today).filter(filter);
   const pretty=day=>labelDate(day,today);
-  const room=l=>l.room?" · каб. "+l.room:"";
+  const room=l=>l.room?" · "+T.roomName(l.room):"";
   const item=l=>l.from+"–"+l.to+"  "+l.subject+room(l);
   const status=current(state,now);
   const result=(text,action,title)=>({text,action,title,day:on||today});

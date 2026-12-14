@@ -27,6 +27,11 @@ private struct Matrix: Decodable {
 }
 @main struct PlanChecks {
     static func main() throws {
+        precondition(roomName("Б-12") == "каб. Б-12")
+        precondition(roomName("314", capital: true) == "Каб. 314")
+        precondition(roomName("спортзал", capital: true) == "Спортзал")
+        precondition(roomName("актовый зал") == "актовый зал")
+        precondition(roomName("") == "")
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Moscow")!
         let f = ISO8601DateFormatter()

@@ -67,7 +67,7 @@ if portable:
         if name.startswith("_OBJC_"):
             prefix=name.split("$")[-1].lstrip("_")[:2]
             lib=dict(UI="UIKit",NS="Foundation",LA="LocalAuthentication",WK="WebKit",PH="PhotosUI",SF="SafariServices",VN="Vision",UN="UserNotifications")[prefix]
-        elif name in ["_UIApplicationMain","_UIAccessibilityIsReduceTransparencyEnabled","_UIContentSizeCategoryDidChangeNotification","_UIAccessibilityReduceTransparencyStatusDidChangeNotification"]:lib="UIKit"
+        elif name in ["_UIApplicationMain","_UIApplicationOpenURLOptionUniversalLinksOnly","_UIAccessibilityIsReduceTransparencyEnabled","_UIContentSizeCategoryDidChangeNotification","_UIAccessibilityReduceTransparencyStatusDidChangeNotification"]:lib="UIKit"
         elif name in ["_NSTemporaryDirectory","_NSProcessInfoPowerStateDidChangeNotification"]:lib="Foundation"
         elif name=="___CFConstantStringClassReference":lib="CoreFoundation"
         elif name.startswith(("_objc_","__objc_")):lib="objc"

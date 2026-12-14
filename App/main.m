@@ -1,4 +1,4 @@
-// Takt. All diary screens are bundled. School authentication stays in Safari.
+// Takt. All diary screens are bundled. School authentication stays in the official app or Safari.
 #if defined(TAKT_PORTABLE_BUILD)
 #import "../Tools/iOSABI.h"
 #else
@@ -77,6 +77,7 @@ extern void TaktReloadWidget(void);
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
 @interface TaktInspection:NSObject
 + (NSDictionary *)collect;
++ (NSData *)sampleScreen;
 @end
 #endif
 @interface TaktBellBridge:NSObject
@@ -357,7 +358,7 @@ static NSString *RecognizeText(NSData *bytes){
     }
     if(i>=results.count){
         self.scanReply=nil;
-        NSString *text=[pages componentsJoinedByString:@"\n\n"];
+        NSString *text=[pages componentsJoinedByString:@"\n\n— Следующий документ —\n\n"];
         if(text.length>200000)reply(nil,@"Выбери меньше снимков за один раз.");
         else reply(text,nil);
         return;
@@ -408,6 +409,18 @@ static NSString *RecognizeText(NSData *bytes){
         return;
     }
 #if TAKT_WIDGET
+    if(Equal(action,@"ocrFixture")){
+        NSData *bytes=[TaktInspection sampleScreen];
+        [self.fileIO addOperationWithBlock:^{
+            VNRecognizeTextRequest *tester=[VNRecognizeTextRequest new];
+            tester.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
+            NSArray *languages=[tester supportedRecognitionLanguagesAndReturnError:NULL];
+            BOOL supportsRU=[languages containsObject:@"ru-RU"]||[languages containsObject:@"ru"];
+            NSString *text=RecognizeText(bytes);
+            Main(^{reply(@{@"support":@(supportsRU),@"text":text?:@"",@"languages":languages?:@[]},nil);});
+        }];
+        return;
+    }
     if(Equal(action,@"nativeChecks")){
         reply([TaktInspection collect],nil);return;
     }
@@ -474,9 +487,16 @@ static NSString *RecognizeText(NSData *bytes){
     }else if(Equal(action,@"portal")){
         // This URL is fixed by the official student instructions. No injected web view, cookies or JS bridge.
         NSURL *url=[NSURL URLWithString:Portal];
+        if(self.inBackground){reply(nil,@"Сначала открой дневник.");return;}
         if([d[@"external"] boolValue]||Locked()){
-            [UIApplication.sharedApplication openURL:url options:[NSDictionary dictionary] completionHandler:^(BOOL success){
-                ReplyBool(reply,success,@"Не удалось открыть «Мою школу».");
+            // iOS verifies the official /school* app association before handing off.
+            [UIApplication.sharedApplication openURL:url options:@{UIApplicationOpenURLOptionUniversalLinksOnly:@YES} completionHandler:^(BOOL success){
+                if(success){reply(@YES,nil);return;}
+                if(!self.unlocked||self.inBackground){reply(nil,@"Разблокируй дневник.");return;}
+                // If the associated app is absent, allow the user's usual HTTPS handler.
+                [UIApplication.sharedApplication openURL:url options:[NSDictionary dictionary] completionHandler:^(BOOL opened){
+                    ReplyBool(reply,opened,@"Не удалось открыть «Мою школу». Проверь доступ к сайту Госуслуг.");
+                }];
             }];
         }else if(!self.presentedViewController){
             SFSafariViewController *browser=[[SFSafariViewController alloc] initWithURL:url];

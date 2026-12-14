@@ -48,7 +48,7 @@ private struct BellDisplay {
             }
             HStack(spacing: 12) {
                 if !item.room.isEmpty {
-                    Label("Каб. \(item.room)", systemImage: "mappin")
+                    Label(roomName(item.room, capital: true), systemImage: "mappin")
                 }
                 if !item.following.isEmpty {
                     Label(item.following, systemImage: "arrow.turn.down.right")

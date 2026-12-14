@@ -100,6 +100,9 @@ def exercise(test, bundle, expected_widget, with_hinge=False):
                     raise RuntimeError("Smoke test failed: "+repr(result))
                 if expected_widget and attempt==1:
                     shots=list(report.parent.glob("Takt-Snapshot-*.png"))
+                    ocr=result.get("ocr") or {}
+                    if ocr.get("simulated"):raise RuntimeError("Only real Vision results are accepted on the simulator")
+                    if not ocr.get("success"):raise RuntimeError("Apple Vision did not read the synthetic Russian screen: "+repr(ocr))
                     checks=result.get("widgetInspection") or {}
                     if len(shots)!=8 or checks.get("simulated") or not checks.get("projection"):
                         raise RuntimeError("Missing simulator widget renders or App Group data")

@@ -257,7 +257,7 @@ struct DiaryView: View {
                 Text(data.title).font(.headline).lineLimit(1)
                 HStack(spacing: 5) {
                     if let lesson = data.active, !lesson.room.isEmpty {
-                        Text("Каб. \(lesson.room)").font(.caption).lineLimit(1)
+                        Text(roomName(lesson.room, capital: true)).font(.caption).lineLimit(1)
                     }
                     if span != nil { timer(size: 15) }
                     else { Text(data.subtitle).font(.caption).lineLimit(1) }

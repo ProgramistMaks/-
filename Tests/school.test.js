@@ -69,3 +69,38 @@ test("school app split times with teacher-free homework and marks",()=>{
   assert.equal(p.rows[4].weight,3);
   assert(p.rows.every(r=>r.day==="2026-12-13"));
 });
+test("separate School app screens retain each selected day, classroom and due date",()=>{
+  const text=[
+    "13:14\nРасписание\n17\nср\n18\nчт\n19\nпт\nсегодня\nПеремена\nсейчас\nФизическая культура\n13:20–14:00 спортзал\nПосле школы\nТанцы\n16:00–17:00\nНовое событие",
+    "13:14\nНа завтра, 18 апреля\nБиология\nЗадание\nЗаписать в тетрадь названия\nтрёх крупных рек\nМатериалы от учителя\nДополнительно\n0,1 МБ\nОбразовательный контент\nЧеловек",
+    "Получена вчера, 16 апреля\nГеометрия\nКонтрольная работа\n5\n2\nСтатистика по классу\nзакрыть\n5\n9 учеников\n45%\n4\n6 учеников",
+    "Расписание\nФизика\n09:20–10:05\nКАБ. 101\nЛитература\n10:20–11:05 каб. 201"
+  ].join("\n\n— Следующий документ —\n\n");
+  const p=T.reviewSchool(T.blank(),text,"2026-04-17","2026-04-17");
+  assert.deepEqual(p.issues,[]);
+  const a=T.insertSchool(T.blank(),p.rows);
+  assert.deepEqual(a.lessons.map(r=>[r.subject,r.room,r.day]).sort(),[
+    ["Литература","201","2026-04-17"],["Физика","101","2026-04-17"],["Физическая культура","спортзал","2026-04-17"]
+  ]);
+  assert.deepEqual(a.tasks.map(r=>[r.subject,r.day,r.text]),[["Биология","2026-04-18","Записать в тетрадь названия трёх крупных рек"]]);
+  assert.deepEqual(a.grades.map(r=>[r.subject,r.value,r.weight,r.day]),[["Геометрия",5,2,"2026-04-16"]]);
+});
+test("grade details require a source heading and valid type, unrelated numbers are not marks",()=>{
+  for(const s of ["Геометрия\nКонтрольная работа\n5\n2","Получена вчера\nИстория\nСтатистика по классу\n5\n3","Получена завтра\nЛитература\nСочинение\n5\n2","Получена вчера\nАлгебра\nПропущенные уроки\n5\n1"]){
+    assert.equal(parse(s).rows.length,0);
+  }
+  const p=parse("Получена вчера\nФизика\nТест\n4\nСтатистика по классу\n5\n4\n3\n2\n1");
+  assert.equal(p.rows.length,1);assert.equal(p.rows[0].weight,1);
+});
+test("numeric dates before split clocks stay dates, headings and captions do not become subjects",()=>{
+  const p=parse("10.12\n08:30\n09:15\nФизика\nспортзал\nМатематика\n10:10–10:55\n209\nЗадание\nПримеры 1–3\nВыполнено");
+  assert.deepEqual(p.issues,[]);
+  assert.deepEqual(p.rows.map(r=>[r.schoolKind,r.subject,r.room||r.text]),[
+    ["lessons","Физика","спортзал"],["lessons","Математика","209"],["tasks","Математика","Примеры 1–3"]
+  ]);
+  assert(p.rows.every(r=>r.day==="2026-12-10"));
+});
+test("a missing task and an invalid date do not take text from following screenshots",()=>{
+  const p=parse("На завтра, 32 декабря\nИстория\nЗадание\nНайти дату\n— Снимок 2 —\nХимия\nЗадание\nМатериалы от учителя\nОтветы\n— Снимок 3 —\nГеография\nЗадание\nНарисовать план");
+  assert.equal(p.rows.length,1);assert.equal(p.rows[0].subject,"География");assert.equal(p.rows[0].day,day);
+});

@@ -187,10 +187,10 @@ function summary(s){
   }
   const inClass=mode==="class",isBreak=mode==="break";
   const label=inClass?`Урок ${index+1} из ${list.length}`:isBreak?"Перемена":"До первого урока";
-  const bottom=inClass?(next&&next.day===s.today?"Дальше · "+next.lesson.subject+(next.lesson.room?" · каб.\u00a0"+next.lesson.room:""):"Последний урок · до "+l.to):"Начало в "+l.from;
+  const bottom=inClass?(next&&next.day===s.today?"Дальше · "+next.lesson.subject+(next.lesson.room?" · "+T.roomName(next.lesson.room):""):"Последний урок · до "+l.to):"Начало в "+l.from;
   const count=seconds<60?seconds:Math.ceil(seconds/60);
   const remaining=seconds>5940?`<b>${Math.floor(seconds/3600)}</b><small>ч ${pad(Math.floor(seconds%3600/60))} м</small>`:`<b>${count}</b><small>${seconds<60?"сек":"мин"}</small>`;
-  return B("jump:"+s.today,`<div class="grow"><div class="line live">${small(`<i class="live-dot"></i>${label}`)}${l.room?pill("каб.\u00a0"+E(l.room)):""}</div>
+  return B("jump:"+s.today,`<div class="grow"><div class="line live">${small(`<i class="live-dot"></i>${label}`)}${l.room?pill(E(T.roomName(l.room))):""}</div>
     <strong>${E(l.subject)}</strong>
     <small>${inClass?E(bottom):"В "+l.from+" · до "+l.to}</small></div>
     ${ring(progress,remaining,69)}`,"box now row",label+", "+l.subject+", "+T.remaining(seconds));
@@ -298,7 +298,7 @@ function lessonsPage(){
       return `${gap>=20?`<div class="gap">${I("clock",14)} Перемена · ${gap} мин</div>`:""}
         ${B("lesson:"+l.id,`<span class="times"><b>${l.from}</b><small>${l.to}</small></span><i class="vline"></i>
         <span class="grow"><b>${i+1}. ${E(l.subject)}</b>
-        <small>${[l.room&&"Каб.\u00a0"+E(l.room),E(l.teacher),l.repeat==="once"&&"Разовый урок"].filter(Boolean).join(" · ")||E(T.repeats[l.repeat])}</small></span>
+        <small>${[l.room&&E(T.roomName(l.room,true)),E(l.teacher),l.repeat==="once"&&"Разовый урок"].filter(Boolean).join(" · ")||E(T.repeats[l.repeat])}</small></span>
         ${live?pill("Идёт","dark"):count?pill("ДЗ "+count):I("chevron",17,"muted")}`,"lesson box row "+(live?"live-now":""))}`;
     }).join("")}</div>`:empty(holiday?"moon":"lessons",holiday?"В расписании выходной":"Здесь пока нет уроков",holiday?"Обычные занятия на этот день скрыты.":(state.lessons.length?"Добавь занятие на выбранную дату.":"Перенеси расписание из файла или добавь первый урок."),holiday?"holiday":"addSchedule",holiday?"Вернуть уроки":"Добавить уроки")}
     ${rows.length?btn("new:lessons","Добавить урок","plus","secondary"):""}
@@ -517,7 +517,7 @@ function lessonView(id){
   const tasks=active(state).filter(t=>norm(t.subject)===norm(l.subject)&&t.day===date);
   return [l.subject,`<div class="stack">${lead(E(labelDate(date))+" · "+l.from+"–"+l.to+" · "+(minutes(l.to)-minutes(l.from))+" мин")}
     <div class="box group">
-      ${l.room?`<div class="rail">${I("pin")}<b>Кабинет ${E(l.room)}</b></div>`:""}
+      ${l.room?`<div class="rail">${I("pin")}<b>${E(T.roomName(l.room,true))}</b></div>`:""}
       ${l.teacher?`<div class="rail">${I("book")}<b>${E(l.teacher)}</b></div>`:""}
       <div class="rail">${I("refresh")}<b>${T.repeats[l.repeat]}</b></div></div>
     ${bellEnabled&&date===dayKey()&&current(state).lesson?.id===id&&T.bellTicket(state)?`<div class="box group">${bellLink()}</div>`:""}
@@ -608,12 +608,12 @@ function portalView(){
     <div class="portal-card box">
       <div class="school-badge">${I("portal",19)} gosuslugi.ru</div>
       <b>Волгоградская область</b>
-      ${lead("В «Госуслугах Моя школа» выбери регион школы. Откроется дневник с данными из региональной системы.")}
-      ${lead("Вход проходит в "+(inline?"окне Safari.":"браузере или приложении Госуслуг.")+" Такт не получает пароль или коды.","tiny")}</div>
-    ${btn("openPortal","Войти через Госуслуги","exit")}
-    ${inline?btn("openPortal:external","Открыть отдельно","forward","quiet"):""}
+      ${lead("Откроется «Госуслуги Моя школа» или сайт Госуслуг. Выбери свой регион, если появится запрос.")}
+      ${lead("Такт не получает пароль и коды подтверждения.","tiny")}</div>
+    ${btn("openPortal:external","Войти через Госуслуги","exit")}
+    ${inline?btn("openPortal","Открыть в окне Safari","forward","quiet"):""}
     ${small("Из «Моей школы» или СГО")}
-    ${lead("Вход действует на портале. Автоматической синхронизации с «Тактом» нет. Записи можно перенести и проверить перед сохранением.")}
+    ${lead("Автосинхронизации с «Тактом» нет. Перенеси записи из «Моей школы» или «Сетевого города» и проверь их перед сохранением.")}
     ${started?`<div class="box group">${rail("school","scan","Перенести день","Уроки, задания и оценки вместе") }${rail("import:"+section,"download","По разделам","Уроки, ДЗ, оценки или iCalendar")}</div>`:btn("setup","Настроить дневник","forward","secondary")}</div>`];
 }
 function schoolView(p){
@@ -621,7 +621,7 @@ function schoolView(p){
   return ["Перенести день",`<form id="schoolForm" class="stack">
     <div class="school-source">
       <div class="school-badge">${I("privacy",16)} Только на этом устройстве</div>
-      ${lead("Выбери расписание из «Моей школы» или «Сетевого города». Подойдёт и текст, скопированный из таблицы.")}
+      ${lead("Выбери расписание, задание или карточку оценки из «Моей школы». Подойдёт и таблица из «Сетевого города».")}
     </div>
     <div class="box group">${native?rail("schoolScan","scan","Снимки дневника","До 7 снимков с датами и предметами"):""}
       ${rail("schoolFile","folder","Открыть таблицу","CSV, TSV или текстовый файл")}</div>
@@ -637,7 +637,7 @@ function schoolView(p){
 function appendSchoolText(form,raw){
   if(!raw||!form?.isConnected||form!==$("#schoolForm"))return;
   const area=form.elements.text;
-  const content=[area.value.trim(),raw.trim()].filter(Boolean).join("\n");
+  const content=[area.value.trim(),raw.trim()].filter(Boolean).join("\n\n— Следующий документ —\n\n");
   check(content.length<=area.maxLength,"Слишком много текста. Выбери меньше дней.");
   area.value=content;
   form.querySelector(".school-source").innerHTML=`<div class="school-badge">${I("checkCircle",16)} Текст добавлен</div>${lead("Проверь даты и нажми «Проверить записи».") }`;
@@ -685,7 +685,7 @@ function activityView(){
           <strong>${E(item.title)}</strong></div><b class="activity-time">${text}</b></div>
         <span class="wg-track"><i style="transform:scaleX(${T.clamp((Date.now()-item.start)/(item.end-item.start),0,1)})"></i></span>
         ${item.room||item.following?`<div class="activity-detail">
-          ${item.room?`<span>${I("pin",14)} Каб. ${E(item.room)}</span>`:""}
+          ${item.room?`<span>${I("pin",14)} ${E(T.roomName(item.room,true))}</span>`:""}
           ${item.following?`<span>${I("forward",14)} ${E(item.following)}</span>`:""}</div>`:""}
       </div>
     </div>
@@ -714,7 +714,7 @@ function widgetPreview(){
       <div class="wg-accessories">
         <div class="wg-circle" aria-label="Круглый">${view.number?`<b>${view.number}</b>${timer}`:I("lessons",23)}</div>
         <div class="wg-rect" aria-label="Прямоугольный"><strong>${E(view.title)}</strong>
-        <div>${view.room?`<span>Каб. ${E(view.room)}</span>`:""}${timer||`<span>${E(view.subtitle)}</span>`}</div></div>
+        <div>${view.room?`<span>${E(T.roomName(view.room,true))}</span>`:""}${timer||`<span>${E(view.subtitle)}</span>`}</div></div>
       </div>
     </div>`;
   }
@@ -811,7 +811,7 @@ function reviewControls(){
     <div class="row select-row">${B("selectAll","Выбрать все","text-link")}${B("selectNone","Снять выбор","text-link")}</div>
     <div id="review-records" class="box group">${rows.slice(first,last).map((r,index)=>{
       const type=r.schoolKind||preview.kind;
-      const detail=type==="lessons"?[r.from+"–"+r.to,r.room&&"каб. "+r.room,T.repeats[r.repeat]].filter(Boolean).join(" · "):type==="tasks"?r.text:r.value+" · вес "+r.weight;
+      const detail=type==="lessons"?[r.from+"–"+r.to,r.room&&T.roomName(r.room),T.repeats[r.repeat]].filter(Boolean).join(" · "):type==="tasks"?r.text:r.value+" · вес "+r.weight;
       const i=first+index;
       return `<label class="rail checkbox"><input type="checkbox" name="take" value="${i}" ${excluded.has(i)?"":"checked"}><span class="grow"><b>${E(r.subject)} · ${weekdays[weekday(r.day)]}, ${monthDay(r.day,true)}</b><small>${r.schoolKind?(types[type]+" · "):""}${E(detail)}</small></span></label>`;
     }).join("")}</div></div>`;

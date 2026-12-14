@@ -26,6 +26,7 @@ native_test="""
     case "export": case "allowNotifications": case "haptic": case "portal":
     case "schedule":break;
     case "syncWidget":projection=msg.payload;break;
+    case "ocrFixture":return {simulated:true,text:"Физика\\n08:30–09:15\\nКаб. 103\\nДомашнее задание\\nПовторить главу"};
     case "nativeChecks":return {projection:!!projection, renders:8, simulated:true};
     case "inspectProjection":return projection;
     case "poseMode":return !!window.poseMode;

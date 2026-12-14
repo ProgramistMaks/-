@@ -2,6 +2,7 @@
 (function(global){
 "use strict";
 const T=global.Takt;
+const {roomName}=T;
 function projection(state,base=T.dayKey(),enabled=true){
   const days=[];
   if(enabled){
@@ -43,7 +44,7 @@ function widgetStatus(plan,now=new Date()){
   const fmt=d=>d.slice(8)+"."+d.slice(5,7);
   const due=d=>d===today?"Сегодня":d===tomorrow?"Завтра":d<today?"Просрочено":fmt(d);
   const intro=l=>l&&({"английский язык":"Английский","русский язык":"Русский","физическая культура":"Физ-ра","физкультура":"Физ-ра","обществознание":"Общество","окружающий мир":"Окр. мир"})[l.subject.toLowerCase()]||l?.subject;
-  const where=l=>l?.room?" · каб. "+l.room:"";
+  const where=l=>l?.room?" · "+roomName(l.room):"";
   const disabled=!day&&!plan.days.length;
   const status=active?(live?"Урок "+(index+1)+" из "+items.length:index?"Перемена":"До уроков"):(day?(items.length?"Уроки окончены":"Свободный день"):disabled?"Такт":"Расписание");
   const title=disabled?"Открой Такт":!day?"Обнови расписание":intro(active)||intro(next)||(items.length?"На сегодня всё":"Нет уроков");
@@ -100,7 +101,7 @@ function widgetMain(plan,view){
     if(size==="accessoryCircular"){label(widget,view.number?String(view.number):"ТАКТ",view.number?16:10,white,true).centerAlignText();clock(widget,12);return widget;}
     label(widget,view.title,14,white,true);
     const line=stack(widget);
-    if(view.room){label(line,"Каб. "+view.room,11,low);line.addSpacer(5);}
+    if(view.room){label(line,roomName(view.room,true),11,low);line.addSpacer(5);}
     if(view.end)clock(line,12);else label(line,view.subtitle,11,low);return widget;
   }
   const body=stack(widget),hero=stack(body,true);
@@ -182,6 +183,7 @@ function scriptable(payload){
   const plan=JSON.parse(payload);
   return "// Такт · личное расписание на 5 недель. Повтори экспорт после изменений.\n"+
     "const plan="+JSON.stringify(plan).replace(/\u2028/g,"\\u2028").replace(/\u2029/g,"\\u2029")+";\n"+
+    "const roomName="+roomName.toString()+";\n"+
     "const view=("+widgetStatus.toString()+")(plan);\n"+
     "const widget=("+widgetMain.toString()+")(plan,view);\n"+
     "if (config.runsInWidget) Script.setWidget(widget); else await widget.presentMedium();\nScript.complete();\n";

@@ -53,7 +53,7 @@
     }
     const boot=await send("load");
     const restarting=!!boot.payload;
-    let widgetInspection=null;
+    let widgetInspection=null,ocr=null;
     if(!restarting){
       await action("setup");
       const editor=await expect(()=>$("#setupForm"));
@@ -86,6 +86,14 @@
       $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
     }
     if(boot.widget&&!restarting){
+      ocr=await send("ocrFixture");
+      if(ocr.text){
+        const today=window.Takt.dayKey();
+        const observed=window.Takt.reviewSchool(window.Takt.blank(),ocr.text,today,today);
+        ocr.read=observed.rows.map(v=>[v.schoolKind,v.subject,v.room||v.text,v.from,v.to]);
+        ocr.success=observed.rows.some(v=>v.schoolKind==="lessons"&&v.subject==="Физика"&&v.from==="08:30"&&v.to==="09:15"&&v.room==="103")
+          &&observed.rows.some(v=>v.schoolKind==="tasks"&&v.subject==="Физика"&&v.text==="Повторить главу");
+      }
       widgetInspection=await send("nativeChecks");
       require(widgetInspection?.projection,"Provider did not read the App Group file");
       require(widgetInspection.renders===8,"Native widget renders incomplete: "+(widgetInspection.error||widgetInspection.renders));
@@ -109,7 +117,7 @@
     require(root.dataset.geometry==="native"&&root.style.getPropertyValue("--nt")!=="","No scene geometry");
     require(!runErrors.length,runErrors.join(" | "));
     await report({ok:true,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
-      axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio,widgetInspection});
+      axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio,widgetInspection,ocr});
   }catch(error){
     await report({ok:false,error:String(error),events:runErrors});
   }

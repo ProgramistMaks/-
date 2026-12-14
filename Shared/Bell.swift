@@ -1,5 +1,14 @@
 import Foundation
 
+func roomName(_ value: String, capital: Bool = false) -> String {
+    guard !value.isEmpty else { return "" }
+    if value.range(of: #"^(?:[а-яa-z]{0,3}[- ]?)?\d{1,5}(?:[-/.]?\d{1,4})?[а-яa-z]?$"#,
+                   options: [.regularExpression,.caseInsensitive]) != nil {
+        return (capital ? "Каб. " : "каб. ") + value
+    }
+    return capital ? value.prefix(1).uppercased() + value.dropFirst() : value
+}
+
 /// A one-shot countdown. The application never sends a profile, teacher, grades
 /// or assignment text to the Live Activity.
 struct BellTicket: Codable, Hashable, Sendable {
