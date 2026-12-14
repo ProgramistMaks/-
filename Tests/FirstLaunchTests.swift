@@ -19,13 +19,20 @@ final class FirstLaunchTests: XCTestCase {
         }
 
         func find(_ title: String, includes: Bool = false) -> XCUIElement {
-            let item = includes
-                ? app.buttons.matching(NSPredicate(format: "label CONTAINS %@",title)).firstMatch
-                : app.buttons[title].firstMatch
+            // WKWebView exposes aria-pressed controls as switches on iOS.
+            let isSwitch = ["Активные","По предметам","По датам"].contains(title)
+            let item: XCUIElement
+            if isSwitch {
+                item = app.switches[title].firstMatch
+            } else if includes {
+                item = app.buttons.matching(NSPredicate(format: "label CONTAINS %@",title)).firstMatch
+            } else {
+                item = app.buttons[title].firstMatch
+            }
             if !item.waitForExistence(timeout: 30) {
                 shot("missing-button")
                 print("TAKT_SCREEN", app.debugDescription.prefix(5800))
-                XCTFail("Missing button " + title)
+                XCTFail("Missing control " + title)
             }
             return item
         }
@@ -58,12 +65,26 @@ final class FirstLaunchTests: XCTestCase {
         press("Добавить задание")
         _ = find("К следующему уроку")
         shot("5-editor")
+        let device = XCUIDevice.shared
+        let portrait = app.windows.firstMatch.frame
+        device.orientation = .landscapeLeft
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 3.2))
+        let changed = app.windows.firstMatch.frame
+        print("TAKT_PRO_WINDOW",portrait,"after orientation command",changed)
+        _ = find("Закрыть")
+        shot("5-editor-after-orientation")
+        device.orientation = .portrait
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 2.4))
+        _ = find("К следующему уроку")
         press("Закрыть")
         press("Уроки")
         _ = find("Перенести расписание")
         press("Оценки")
         _ = find("По предметам")
         press("По датам")
+        let selected = find("По датам")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
+        XCTAssertEqual(String(describing: selected.value ?? ""),"1")
         shot("6-grades")
         app.terminate()
         app.launch()
