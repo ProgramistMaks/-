@@ -31,6 +31,9 @@ native_test="""
     case "ocrFixture":return {simulated:true,text:"Физика\\n08:30–09:15\\nКаб. 103\\nДомашнее задание\\nПовторить главу"};
     case "nativeChecks":return {projection:!!projection, renders:8, simulated:true};
     case "inspectProjection":return projection;
+    case "sizeFixture":return new Promise(done=>{
+        window.requestedSize=msg.size;window.resizeDone=()=>{window.requestedSize="";done(true);};
+    });
     case "poseMode":return !!window.poseMode;
     case "poseReport":window.poseReport=JSON.parse(payload);break;
     case "report":window.result=JSON.parse(payload);break;

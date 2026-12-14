@@ -388,6 +388,10 @@ main.initial{padding-inline:var(--left) var(--right)}
  --bar:clamp(48px,9vh,60px);gap:10px;overflow:auto;scrollbar-width:none;
 }
 :root[data-edge=left] #nav{left:var(--left);right:auto}
+:root.shared-edge[data-edge=right]{--body-right:max(var(--right),calc(var(--navwidth) + var(--rail-inset)))}
+:root.shared-edge[data-edge=left]{--body-left:max(var(--left),calc(var(--navwidth) + var(--rail-inset)))}
+:root.shared-edge[data-edge=right] #nav{right:var(--rail-inset)}
+:root.shared-edge[data-edge=left] #nav{left:var(--rail-inset)}
 [data-edge]:not([data-edge=""]) #nav:before{display:none}
 [data-edge]:not([data-edge=""]) .tabs{
  display:flex;flex-direction:column;min-height:184px;width:var(--bar);flex:0 1 270px;gap:3px;padding:4px;
@@ -598,7 +602,7 @@ html:not([data-axis=""]) .page .group{padding:0 12px}
 @keyframes skyLight{from{opacity:.7}to{opacity:1}}
 .has-panel #weather.twinkle,.low-power #weather.twinkle{animation-play-state:paused}
 .bubble{transition:scale .28s var(--spring),box-shadow .24s;transform-origin:50% 50%}
-.bubble.held{scale:1.074;box-shadow:0 4px 19px #0008,0 0 0 2px var(--accent);z-index:4}
+.bubble.held{scale:1.06;box-shadow:0 4px 19px #0008,0 0 0 2px var(--accent);z-index:4}
 #bubbles .bubble:active{transition:scale .13s var(--spring)}
 .bubble.held::after{border-color:var(--accent);inset:-9px;opacity:.49}
 .bubble::after{transition:inset .35s var(--spring),opacity .24s}

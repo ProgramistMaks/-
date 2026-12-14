@@ -53,7 +53,7 @@
     }
     const boot=await send("load");
     const restarting=!!boot.payload;
-    let widgetInspection=null,ocr=null;
+    let widgetInspection=null,ocr=null,resizeChecks=[];
     if(!restarting){
       await action("setup");
       const editor=await expect(()=>$("#setupForm"));
@@ -100,6 +100,41 @@
       require(widgetInspection?.projection,"Provider did not read the App Group file");
       require(widgetInspection.renders===8,"Native widget renders incomplete: "+(widgetInspection.error||widgetInspection.renders));
     }
+    if(boot.widget&&!restarting){
+      // These are synthetic size fixtures in a real iOS WKWebView, deliberately
+      // separate from the unmodified XCTest scene that follows both cold launches.
+      const original=[innerWidth,innerHeight];
+      await action("add");await action("new:tasks");
+      const editor=await expect(()=>$("#editForm"));
+      editor.elements.subject.value="Русский язык";
+      editor.elements.text.value="Упражнение 314";
+      const r=document.documentElement;
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      await pause(500);
+      try{
+        for(const [size,w,h,fold,axis] of [
+          ["wide",951,669,[0,0,0,0],"x"],["wide",951,669,[456,0,39,669],"x"],
+          ["tall",669,951,[0,456,669,39],"y"],["tall",669,951,[0,0,0,0],"x"]
+        ]){
+          await send("sizeFixture",{size});
+          await expect(()=>innerWidth===w&&innerHeight===h);
+          const wide=w>h;
+          window.taktGeometry({w,h,side:wide?1:0,safe:wide?[0,84,0,0]:[34,4,22,4],fold,bar:wide?[164,0]:[0,0],type:100});
+          await frame();await pause(320);
+          require(r.dataset.axis===axis&&r.classList.contains("folded")===!!fold[2],"Wrong display fixture: "+[w,h,axis,fold,r.dataset.axis]);
+          const sheet=$(".sheet"),rect=sheet.getBoundingClientRect();
+          const x=$(".sheet-head [data-action=dismiss]").getBoundingClientRect();
+          require(x.top>=0&&x.left>=0&&x.right<=w+1&&x.bottom<=h+1,"Close button on another display");
+          require(!fold[2]||(wide?rect.left>=fold[0]+fold[2]-1:rect.top>=fold[1]+fold[3]-1),"Fold covers editor "+JSON.stringify(rect));
+          require(editor.isConnected&&editor.elements.subject.value==="Русский язык"&&editor.elements.text.value==="Упражнение 314","Draft lost in size fixture");
+          resizeChecks.push({w,h,axis,folded:!!fold[2],editor:[rect.left,rect.top,rect.width,rect.height].map(Math.round)});
+        }
+      }finally{await send("sizeFixture",{size:"restore"});}
+      await expect(()=>innerWidth===original[0]&&innerHeight===original[1]);
+      await frame();
+      require(editor.isConnected&&editor.elements.text.value==="Упражнение 314","Draft lost on restoration");
+      $(".sheet-head [data-action=dismiss]").click();await expect(()=>!$(".sheet"));
+    }
     const db=JSON.parse((await send("load")).payload);
     require(db.profile.name==="Такт"&&db.tasks.length===1&&db.lessons.length===1,"Read or write failure");
     await action("tab:tasks");await expect(()=>$(".task-body"));
@@ -118,9 +153,18 @@
     const root=document.documentElement;
     require(root.dataset.geometry==="native"&&root.style.getPropertyValue("--nt")!=="","No scene geometry");
     require(!runErrors.length,runErrors.join(" | "));
-    await report({ok:true,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
+    const pixels=k=>parseFloat(root.style.getPropertyValue("--"+k));
+    const box=el=>{const r=el.getBoundingClientRect();return [r.left,r.top,r.width,r.height].map(Math.round);};
+    const nav=box($("#nav")),clock=box($(".clock-card"));
+    const margins={safe:["nt","nr","nb","nl"].map(pixels),bar:["rail-top","rail-bottom"].map(pixels),nav,clock};
+    if(root.classList.contains("shared-edge")){
+      require(nav[1]>=margins.bar[0]&&nav[1]+nav[3]<=innerHeight-margins.bar[1],"Navigation reaches the status area");
+      require(nav[0]+nav[2]<=clock[0]||nav[0]>=clock[0]+clock[2],"Navigation reaches the clock");
+      require(clock[2]>innerWidth-137,"A second strip was reserved for navigation");
+    }
+    await report({ok:true,margins,resizeChecks,pass:restarting?2:1,widget:boot.widget,width:innerWidth,height:innerHeight,
       axis:root.dataset.axis,edge:root.dataset.edge,scale:devicePixelRatio,widgetInspection,ocr});
   }catch(error){
-    await report({ok:false,error:String(error),events:runErrors});
+    await report({ok:false,error:String(error),events:runErrors,measured:[innerWidth,innerHeight]});
   }
 })();

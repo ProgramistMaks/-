@@ -60,12 +60,18 @@ def project(base,bundle):
     XML.ElementTree(scheme).write(schemes/(NAME+".xcscheme"),encoding="utf-8",xml_declaration=True)
     return proj
 
-def check_events(events):
+def check_events(events, rotation=False):
     if not events:raise RuntimeError("No hinge reports from the app")
     first=events[0]
     area=first["w"]*first["h"]
     if not all(e["draft"] and e["button"] and e["ready"] and e["session"]==first["session"] for e in events):
         raise RuntimeError("Editor, visible close button or browser instance lost")
+    if rotation:
+        if not any(e["w"]>e["h"] and abs(e["w"]-first["h"])<=2 and abs(e["h"]-first["w"])<=2 for e in events):
+            raise RuntimeError("The installed app never received a landscape viewport")
+        if abs(events[-1]["w"]-first["w"])>2 or abs(events[-1]["h"]-first["h"])>2:
+            raise RuntimeError("The installed app never returned to portrait")
+        return
     if not any(e["w"]*e["h"]>area*1.25 for e in events):
         raise RuntimeError("App did not receive an inner viewport")
     if not any(e["folded"] for e in events):raise RuntimeError("No active fold geometry reported")
@@ -97,10 +103,18 @@ def run(base,out,device,bundle,folder):
     command=["xcodebuild","test-without-building","-xctestrun",str(runner),"-destination","id="+device,
              "-resultBundlePath",str(result),"-parallel-testing-enabled","NO",
              "-maximum-concurrent-test-simulator-destinations","1"]
-    status=subprocess.run(command,cwd=directory,timeout=490)
+    trace=out/"Takt-XCTest.txt"
+    with trace.open("wb") as stream:
+        status=subprocess.run(command,cwd=directory,timeout=670,stdout=stream,stderr=subprocess.STDOUT)
+    log=trace.read_text(errors="replace")
+    for line in log.splitlines():
+        if "TAKT_" in line or "error:" in line or "TEST EXECUTE" in line:print(line[:350],flush=True)
     if result.exists():
-        subprocess.run(["xcrun","xcresulttool","export","attachments","--path",str(result),
-                        "--output-path",str(out/"Hinge")],timeout=55,check=False)
+        try:
+            subprocess.run(["xcrun","xcresulttool","export","attachments","--path",str(result),
+                            "--output-path",str(out/"Hinge")],timeout=195,check=False)
+        except subprocess.TimeoutExpired:
+            print("Optional export timed out. Validating actual XCTest status and geometry reports.",flush=True)
     report=folder/"Takt-positions.json"
     events=[]
     if report.is_file():
@@ -108,8 +122,10 @@ def run(base,out,device,bundle,folder):
         shutil.copyfile(report,out/"Takt-positions.json")
         print("WebKit geometry reports",events,flush=True)
     status.check_returncode()
-    check_events(events)
-    print("PASS · XCTest and the diary retained the editor across active displays",flush=True)
+    rotation="TAKT_ROTATION_ONLY:" in log
+    check_events(events,rotation=rotation)
+    print("PASS · native rotation preserved the editor. XCUIDevice.hinge unavailable." if rotation else
+          "PASS · XCTest and the diary retained the editor across displays and the active fold.",flush=True)
 
 
 

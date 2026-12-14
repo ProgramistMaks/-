@@ -70,3 +70,35 @@ test("opening moons follow the same closed orbit and switch depth at the ring ed
   const end=D.satellite(1);
   assert(Math.hypot(end.x-start.x,end.y-start.y,end.z-start.z)<1e-10);
 });
+test("all five homework labels stay clear during 2,340 horizontal and diagonal gestures",()=>{
+  const sizes=[[225,124],[245,132],[276,132],[303,145],[353,169],[395,187],[464,166],
+               [355,146],[320,193],[520,160],[609,210],[360,140],[438,146]];
+  let cases=0,peak=0;
+  for(const [w,h] of sizes)for(let k=0;k<5;k++)for(const travel of [0,.32,.61])
+  for(const dy of [-.32*h,3,.32*h])for(const fps of [20,30,60,120]){
+    const balls=Array.from({length:5},()=>({})),grab=balls[k];
+    D.place(balls,w,h);
+    for(let i=0;i<60;i++)D.step(balls,w,h,1/120,i/120);
+    const frames=Math.round(.54*fps),slices=Math.ceil(120/fps),dx=travel*w*(k<3?1:-1);
+    let x=0,y=0;
+    for(let i=0;i<frames+Math.round(.8*fps);i++){
+      grab.drag=i<frames;
+      if(grab.drag){
+        const t=(1-Math.cos((i+1)/frames*Math.PI))/2;
+        const vx=t*dx-x,vy=t*dy-y;
+        grab.x+=vx;grab.y+=vy;x=t*dx;y=t*dy;
+        grab.vx=.57*grab.vx+.43*vx*fps;
+        grab.vy=.57*grab.vy+.43*vy*fps;
+      }
+      for(let j=0;j<slices;j++)D.step(balls,w,h,1/fps/slices,.5+i/fps);
+      for(let a=0;a<5;a++)for(let b=a+1;b<5;b++){
+        const one=balls[a],two=balls[b];
+        const radius=one.r*(one.drag?1.06:1)+two.r*(two.drag?1.06:1);
+        peak=Math.max(peak,radius-Math.hypot(one.x-two.x,one.y-two.y));
+      }
+    }
+    cases++;
+  }
+  assert.equal(cases,2340);
+  assert.equal(peak,0,"The visual surface of one assignment crossed another");
+});

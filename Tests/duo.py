@@ -33,6 +33,12 @@ with sync_playwright() as pw:
           for(let n of document.querySelectorAll('.page>section.pane,.page header,.page .clock-card,.week-graph')){
             if(collides(r,box(n)))issues.push("nav intersects "+n.className);
           }
+          if(doc.classList.contains("shared-edge")){
+            const card=document.querySelector(".page.home .clock-card");
+            if(card&&innerWidth===466&&box(card).width<340)issues.push("reserved a second side strip");
+            const status=boundary("rail-top")>boundary("rail-bottom")?{top:0,bottom:154}:{top:innerHeight-154,bottom:innerHeight};
+            if(innerHeight>=660&&Math.min(status.bottom,r.bottom)>Math.max(status.top,r.top))issues.push("status clearance");
+          }
           if(r.y<boundary("rail-top")||r.bottom>innerHeight-boundary("rail-bottom"))issues.push("camera clearance");
         }
         if(doc.classList.contains("folded")){
@@ -46,6 +52,13 @@ with sync_playwright() as pw:
     if more:errors.append(name+": "+str(more))
  cases={
     "outer":(466,678,1,[8,5,14,4],[0,0,0,0],[104,10]),
+    "outer-reserved":(466,678,1,[0,84,0,0],[0,0,0,0],[151,0]),
+    "outer-mirrored":(466,678,-1,[0,0,0,84],[0,0,0,0],[0,151]),
+    "inner-portrait":(669,951,0,[34,4,22,4]),
+    "inner-landscape":(951,669,1,[0,84,0,0],[0,0,0,0],[146,0]),
+    "inner-book":(951,669,1,[0,84,0,0],[456,0,39,669],[150,0]),
+    "inner-seated":(669,951,0,[32,4,24,4],[0,456,669,39]),
+    "half-inner":(476,669,-1,[0,0,0,84],[0,0,0,0],[158,0]),
     "open":(890,626,1,[8,6,14,5],[0,0,0,0],[90,8]),
     "portrait":(626,890,0,[34,4,22,4]),
     "book":(890,626,-1,[8,5,16,5],[426,0,38,626],[108,0]),

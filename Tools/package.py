@@ -97,7 +97,7 @@ else:
     if "--require-duo" in sys.argv and not supports_duo:
         raise SystemExit("Full iPhone Duo mode requires the iOS 27.1 or later SDK.")
     clang=["xcrun","--sdk",sdk,"clang","-target",triple,"-isysroot",sdkpath,*flags]
-    link=[x for fw in frameworks for x in ("-framework",fw)]
+    link=[x for fw in [*frameworks,"ImageIO"] for x in ("-framework",fw)]
     if not widget:
         run(*clang,"App/main.m",*link,"-o",entry)
     else:

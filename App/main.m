@@ -8,6 +8,7 @@
 #import <UserNotifications/UserNotifications.h>
 #import <PhotosUI/PhotosUI.h>
 #import <Vision/Vision.h>
+#import <ImageIO/ImageIO.h>
 #import <SafariServices/SafariServices.h>
 #import "SchoolPaste.h"
 #endif
@@ -339,7 +340,26 @@ static NSString *RecognizeText(NSData *bytes){
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
     request.usesCPUOnly=YES;
 #endif
+#if defined(TAKT_PORTABLE_BUILD)
     VNImageRequestHandler *handler=[[VNImageRequestHandler alloc] initWithData:bytes options:[NSDictionary dictionary]];
+#else
+    // Keep an entire Duo screenshot sharp, apply the image orientation and
+    // bound decoded memory even if a large camera photo is selected.
+    NSDictionary *sourceOptions=@{(__bridge NSString *)kCGImageSourceShouldCache:@NO};
+    CGImageSourceRef source=CGImageSourceCreateWithData((__bridge CFDataRef)bytes,(__bridge CFDictionaryRef)sourceOptions);
+    if(!source)return nil;
+    NSDictionary *decodeOptions=@{
+        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@3200,
+        (__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES
+    };
+    CGImageRef image=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)decodeOptions);
+    CFRelease(source);
+    if(!image)return nil;
+    VNImageRequestHandler *handler=[[VNImageRequestHandler alloc] initWithCGImage:image options:@{}];
+    CGImageRelease(image);
+#endif
     if(![handler performRequests:@[request] error:NULL])return nil;
     NSMutableArray *lines=[NSMutableArray array];
     NSArray *items=request.results;
@@ -457,6 +477,22 @@ static NSString *RecognizeText(NSData *bytes){
 #if defined(TAKT_SMOKE) && TARGET_OS_SIMULATOR
     // Compiled exclusively into the disposable, isolated CI simulator.
     if(Equal(action,@"pasteFixture")){[self pasteSchool:d reply:reply];return;}
+    if(Equal(action,@"sizeFixture")){
+        // Resize the same real WKWebView, not the physical device. No synthetic
+        // geometry enters a release or the separate native orientation test.
+        NSString *size=d[@"size"];
+        if(Equal(size,@"restore")){
+            self.web.frame=self.view.bounds;
+            self.web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+            self.lastGeometry=nil;
+            [self updateGeometry];
+        }else if(Equal(size,@"wide")||Equal(size,@"tall")){
+            self.web.autoresizingMask=UIViewAutoresizingNone;
+            self.web.frame=Equal(size,@"wide")?CGRectMake(0,0,951,669):CGRectMake(0,0,669,951);
+        }else{reply(nil,@"Unknown test geometry");return;}
+        [self.web layoutIfNeeded];
+        reply(@YES,nil);return;
+    }
     if(Equal(action,@"poseMode")){
         reply(@([NSProcessInfo.processInfo.arguments containsObject:@"-TaktPositions"]),nil);
         return;

@@ -28,10 +28,31 @@ final class HingeTests: XCTestCase {
     func testEditorWhileSwitchingDisplays() throws {
         continueAfterFailure = false
         let device=XCUIDevice.shared
-        // The published Objective-C properties are not exposed by every Swift overlay.
-        // Look up only the two documented XCUIAutomation properties in this test host.
+        let app=XCUIApplication(bundleIdentifier: "__BUNDLE__")
+        app.launchArguments += ["-TaktPositions"]
+        app.launch()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 45))
+        let close=app.buttons["Закрыть"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 60), "Editor is not accessible")
+        settle("outside",app)
+        let initial=app.windows.firstMatch.frame
+        // Some simulator frameworks don't ship XCUIDevice.hinge yet. Exercise a
+        // real device rotation there and report it distinctly from a display switch.
         guard device.responds(to: NSSelectorFromString("hinge")) else {
-            return XCTFail("This XCTest runtime lacks the documented XCUIDevice.hinge")
+            print("TAKT_ROTATION_ONLY: XCUIDevice.hinge unavailable in this XCTest runtime")
+            defer { device.orientation = .portrait }
+            device.orientation = .landscapeLeft
+            settle("landscape",app)
+            let landscape=app.windows.firstMatch.frame
+            XCTAssertGreaterThan(landscape.width,landscape.height)
+            XCTAssertTrue(close.waitForExistence(timeout: 20))
+            device.orientation = .portrait
+            settle("portrait",app)
+            let final=app.windows.firstMatch.frame
+            XCTAssertEqual(initial.width,final.width,accuracy: 2)
+            XCTAssertEqual(initial.height,final.height,accuracy: 2)
+            XCTAssertTrue(close.waitForExistence(timeout: 20))
+            return
         }
         let hinge=try XCTUnwrap(device.value(forKey: "hinge") as? NSObject)
         guard hinge.responds(to: NSSelectorFromString("setAngle:")) else {
@@ -41,14 +62,6 @@ final class HingeTests: XCTestCase {
             hinge.setValue(NSNumber(value: Double(angle)), forKey: "angle")
             print("TAKT_HINGE", angle, hinge.value(forKey:"angle") as Any)
         }
-        let app=XCUIApplication(bundleIdentifier: "__BUNDLE__")
-        app.launchArguments += ["-TaktPositions"]
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 45))
-        let close=app.buttons["Закрыть"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 60), "Editor is not accessible")
-        settle("outside",app)
-        let initial=app.windows.firstMatch.frame
         defer { position(0) }
         position(.pi)
         settle("inside",app)

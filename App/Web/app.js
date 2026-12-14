@@ -179,7 +179,7 @@ function ring(value,text,size=58){
 }
 function summary(s){
   const {mode,lesson:l,index,list,next,seconds,progress}=s;
-  if(mode==="empty")return B("addSchedule",`<span class="mini-plate">${I("lessons",24)}</span><span class="grow"><b>Составить расписание</b><small>Добавь уроки или перенеси их из файла</small></span>${I("plus")}`,"box row start-card");
+  if(mode==="empty")return B("addSchedule",`<span class="mini-plate">${I("lessons",24)}</span><span class="grow"><b>Составить расписание</b><small>Добавь уроки или перенеси из «Моей школы»</small></span>${I("plus")}`,"box row start-card");
   if(mode==="done"||mode==="free"){
     const title=mode==="done"?"Уроки окончены":"Сегодня без уроков";
     const line=next?labelDate(next.day)+" в "+next.lesson.from+" · "+next.lesson.subject:"Добавить следующий урок";
@@ -613,8 +613,9 @@ function portalView(){
     ${btn("openPortal:external","Войти через Госуслуги","exit")}
     ${inline?btn("openPortal","Открыть в окне Safari","forward","quiet"):""}
     ${small("Из «Моей школы» или СГО")}
-    ${lead("Автосинхронизации с «Тактом» нет. Перенеси записи из «Моей школы» или «Сетевого города» и проверь их перед сохранением.")}
-    ${started?`<div class="box group">${rail("school","scan","Перенести день","Уроки, задания и оценки вместе") }${rail("import:"+section,"download","По разделам","Уроки, ДЗ, оценки или iCalendar")}</div>`:btn("setup","Настроить дневник","forward","secondary")}</div>`];
+    ${lead("Автоматической синхронизации нет. Выбери снимок, текст или таблицу и проверь записи.")}
+    <div class="box group">${rail("school","scan","Перенести день","Уроки, задания и оценки вместе")}
+      ${started?rail("import:"+section,"download","По разделам","Уроки, ДЗ, оценки или iCalendar"):rail("setup","forward","Настроить дневник","Можно начать с пустого расписания")}</div></div>`];
 }
 function schoolView(p){
   const example="Пн, 14 декабря\n08:30–09:15 Алгебра каб. 201\nДЗ: № 58, 60\nОценка: 5×2";
@@ -628,11 +629,11 @@ function schoolView(p){
     ${field("Для строк без даты",input("day",p.draft?.day||date,"","date","required"))}
     ${field("Текст из дневника",`<textarea name="text" rows="5" spellcheck="false" maxlength="200000" required placeholder="${E(example)}">${E(p.draft?.text||"")}</textarea>`)}
     ${lead("Уроки добавятся на указанную дату без повторов. Если срок ДЗ отличается от даты урока, добавь отдельную строку «Задано на 15.12».","tiny")}
+    ${submit("Проверить записи")}
     <details class="box instructions school-how"><summary>Как оформить таблицу</summary>
       <p>В первой строке укажи названия столбцов, например «Дата», «Время», «Предмет», «Кабинет», «Домашнее задание», «Оценка». Можно оставить только нужные столбцы. Для нескольких отметок подойдёт запись «5 4×2».</p>
       <p>Не добавляй снимки страниц входа, имена других учеников и личные данные.</p>
-    </details>
-    ${submit("Проверить записи")}</form>`];
+    </details></form>`];
 }
 function appendSchoolText(form,raw){
   if(!raw||!form?.isConnected||form!==$("#schoolForm"))return;
@@ -811,7 +812,7 @@ function reviewControls(){
     <div class="row select-row">${B("selectAll","Выбрать все","text-link")}${B("selectNone","Снять выбор","text-link")}</div>
     <div id="review-records" class="box group">${rows.slice(first,last).map((r,index)=>{
       const type=r.schoolKind||preview.kind;
-      const detail=type==="lessons"?[r.from+"–"+r.to,r.room&&T.roomName(r.room),T.repeats[r.repeat]].filter(Boolean).join(" · "):type==="tasks"?r.text:r.value+" · вес "+r.weight;
+      const detail=type==="lessons"?[r.from+"–"+r.to,r.room&&T.roomName(r.room),T.repeats[r.repeat]].filter(Boolean).join(" · "):type==="tasks"?r.text:[r.value,"вес "+r.weight,r.note].filter(Boolean).join(" · ");
       const i=first+index;
       return `<label class="rail checkbox"><input type="checkbox" name="take" value="${i}" ${excluded.has(i)?"":"checked"}><span class="grow"><b>${E(r.subject)} · ${weekdays[weekday(r.day)]}, ${monthDay(r.day,true)}</b><small>${r.schoolKind?(types[type]+" · "):""}${E(detail)}</small></span></label>`;
     }).join("")}</div></div>`;
@@ -827,7 +828,7 @@ function reviewView(){
   const {rows,issues,duplicates}=preview;
   preview.page??=0;
   preview.excluded??=new Set();
-  return ["Проверь записи",`<div class="stack">${lead("Распознано "+rows.length+(duplicates?" · уже в дневнике "+duplicates:"")+(issues.length?" · требуют внимания "+issues.length:"")+".")}
+  return ["Проверь записи",`<div class="stack">${lead("Распознано "+rows.length+(duplicates?" · совпадений пропущено "+duplicates:"")+(issues.length?" · требуют внимания "+issues.length:"")+".")}
     ${preview.kind==="day"&&rows.length?`<div id="school-counts">${schoolSummary()}</div>`:""}
     ${issues.length?`<details class="box errors instructions" ${rows.length&&preview.kind==="day"?"":"open"}><summary>Предупреждения · ${issues.length}</summary>${issues.slice(0,20).map(it=>`<p>${E(it.line.slice(0,180))}<br>${E(it.message)}</p>`).join("")}${issues.length>20?lead("Показаны первые 20 предупреждений. Проверь исходный текст.","tiny"):""}</details>`:""}
     ${rows.length?`<form id="reviewForm" class="stack"><div id="review-controls">${reviewControls()}</div>

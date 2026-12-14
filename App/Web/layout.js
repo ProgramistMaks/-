@@ -12,10 +12,24 @@ function bounds(w,h,meta={}){
   let axis="";
   if(fh>=h*.54&&fx-l>206&&w-r-fx-fw>206)axis="x";
   if(fw>=w*.54&&fy-t>175&&h-b-fy-fh>175)axis="y";
+  // UIKit may already reserve a full column along the system's vertical edge.
+  // Align the app's buttons below the status cluster, keeping content outside it.
+  // Landscape phones without a vertical bar continue to honour both safe insets.
+  const sideInset=edge>0?r:l;
+  const systemStrip=!!edge&&sideInset>=52;
   if(!edge&&w>=h*1.16&&h>=300)edge=1;
-  if(axis==="y"||w-r-l<365||h-t-b<275)edge=0;
+  if(axis==="y"||w-r-l<(systemStrip?275:365)||h-t-b<275)edge=0;
   const nav=(!edge?0:h>=430?75:63);
-  const x1=l+(edge<0?nav:0),x2=w-r-(edge>0?nav:0);
+  const shared=!!edge&&systemStrip;
+  const railInset=shared?Math.round(global.Takt.clamp(sideInset*.57-nav/2,4,16)):(edge>0?r:l);
+  const leftReserve=edge<0?Math.max(l,railInset+nav):l;
+  const rightReserve=edge>0?Math.max(r,railInset+nav):r;
+  const x1=leftReserve,x2=w-rightReserve;
+  const bar=valid&&meta.bar?[...meta.bar]:[0,0];
+  if(shared){
+    const cluster=bar[1]>bar[0]?1:0;
+    bar[cluster]=Math.max(bar[cluster],Math.min(172,h*.30));
+  }
   const usable=x2-x1;
   if(!axis&&usable>=606&&h>=395)axis="x";
   const seam=fh>=h*.54&&fx>200?fx:Math.round((x1+x2)/2);
@@ -30,7 +44,7 @@ function bounds(w,h,meta={}){
     splitRight=[x1,fy+fh+5,usable,bottom-fy-fh-5];
   }
   const compact=axis==="x"&&Math.min(splitLeft[2],splitRight[2])<355;
-  return {axis,edge,t,r,b,l,x1,x2,usable,splitLeft,splitRight,compact,nav,bar:valid&&meta.bar||[0,0]};
+  return {axis,edge,t,r,b,l,x1,x2,usable,splitLeft,splitRight,compact,nav,bar,shared,railInset};
 }
 function drawingScale(){
   const nativeScale=Number(geometry?.scale100)/100;
@@ -52,6 +66,8 @@ function arrange(force=false){
   root.classList.toggle("opaque",opaque);
   root.dataset.axis=axis;root.dataset.edge=edge===1?"right":edge===-1?"left":"";
   root.classList.toggle("narrow-panes",Boolean(compact));
+  root.classList.toggle("shared-edge",info.shared);
+  px("rail-inset",info.railInset);
   for (const [k,v] of Object.entries({nt:t,nr:r,nb:b,nl:l,navwidth:nav,"rail-top":Math.max(t,bar[0]),"rail-bottom":Math.max(b,bar[1]),"edge-left":x1,"edge-right":w-x2}))px(k,v);
   const boxes=[splitLeft,splitRight];
   if(axis)boxes.forEach((rect,i)=>rect.forEach((n,j)=>px("p"+i+["x","y","w","h"][j],n)));

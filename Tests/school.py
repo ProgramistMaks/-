@@ -33,6 +33,16 @@ with sync_playwright() as pw:
         if not os.environ.get("NO_CAPTURE"):p.screenshot(path=str(OUT/("school-"+name+".png")))
     def close():p.locator(".sheet-head [data-action=dismiss]").first.tap()
     try:
+        # There is no profile step between returning from the official service and review.
+        click("portal");click("openPortal:external");p.evaluate("window.taktResume(false)")
+        click("school");click("schoolPaste")
+        assert last("save") is None
+        submit();assert last("save") is None
+        submit();p.wait_for_selector(".task-body")
+        assert data()["tasks"][0]["subject"]=="География"
+        click("undo");assert not data()["tasks"]
+        click("settings");click("confirmErase");click("erase")
+        p.wait_for_selector("[data-action=setup]")
         click("setup");p.fill("[name=name]","Тест");submit();p.wait_for_selector(".home-head")
         click("settings");click("widget");click("toggle:widget");close()
         click("portal");shot("portal")

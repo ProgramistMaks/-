@@ -1,6 +1,7 @@
 "use strict";
 const T=require("../App/Web/core");
 require("../App/Web/transfer");
+require("../App/Web/school");
 require("../App/Web/widget");
 const s=T.blank(),base="2026-09-01";
 const names=["Алгебра","Химия","История","Английский язык","Литература","Биология","Физика","Геометрия"];
@@ -34,3 +35,9 @@ bench("reminders",()=>T.reminders(s,T.localDate(today,"08:50")));
 bench("validation",()=>T.restore(s));
 bench("calendar",()=>T.exportICS(s,today));
 bench("review",()=>T.preview(T.blank(),{rows:s.lessons,kind:"lessons",issues:[]}),3);
+const diary=["Дата;Предмет;Время;Кабинет;Д/З;Оценка",
+    ...s.lessons.slice(0,1400).map((l,i)=>[l.day,l.subject,l.from+"–"+l.to,l.room,"стр. "+i,1].join(";"))].join("\n");
+bench("school day table",()=>{
+  const result=T.reviewSchool(s,diary,base,"2027-09-01");
+  if(result.issues.length||result.rows.length!==2800||result.duplicates!==1400)throw Error("Unexpected school import result");
+},3);

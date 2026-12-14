@@ -61,6 +61,12 @@ const justTime=s=>clockPattern.test(s)&&!/[\p{L}]/u.test(s.replace(clockPattern,
 const numberLine=/^(?:урок\s*)?\d{1,2}(?:\s*урок)?[.)]?$/iu;
 const classRoom=/^(?:каб(?:инет)?\.?|ауд(?:итория)?\.?)\s*[:№#]?\s*\d/iu;
 const markPattern=/^[1-5](?:\s*[xх×*]\s*(?:10|[1-9]))?(?:[ ,;]+[1-5](?:\s*[xх×*]\s*(?:10|[1-9]))?)*$/iu;
+function parseMarks(subject,values,day,note=""){
+  check(/[\p{L}]/u.test(subject)&&markPattern.test(values),"Укажи предмет и оценки от 1 до 5.");
+  const list=Array.from(values.matchAll(/([1-5])(?:\s*[xх×*]\s*(10|[1-9]))?/giu));
+  check(list.length<=50,"Раздели оценки на несколько строк.");
+  return list.map(pair=>cleanRow("grades",{id:uid(),subject,day,value:+pair[1],weight:+pair[2]||1,note}));
+}
 const assignmentLabel=/^(?:д[/. ]?з\.?|домашнее задание)(?=\s|[:–—-]|$)\s*[:–—-]?\s*/iu;
 function lessonLines(lines,index,value,base){
   let i=index,line=value;
@@ -124,9 +130,7 @@ function parseText(text,kind,base,repeat="week",today=base){
         if(/^[\p{L}][\p{L}.,() \-]{0,71}:?$/u.test(line)&&markPattern.test(next))line=line.replace(/:$/,"")+": "+lines[++i];
         const m=line.match(/^(.{1,72}?)(?:\s*[:;|]\s*|\s+[-—–]\s+|\s+)([1-5][0-9 ,;xх×*\s]*)$/iu);
         check(m&&/[\p{L}]/u.test(m[1])&&!/(?:\s\d+|:)\s*$/.test(m[1])&&markPattern.test(m[2]),"Укажи предмет и оценки от 1 до 5.");
-        const list=Array.from(m[2].matchAll(/([1-5])(?:\s*[xх×*]\s*(10|[1-9]))?/giu));
-        check(list.length<=50,"Раздели оценки на несколько строк.");
-        for (const pair of list)rows.push(cleanRow(kind,{id:uid(),subject:trim(m[1]),day,value:+pair[1],weight:+pair[2]||1,note:""}));
+        rows.push(...parseMarks(trim(m[1]),m[2],day));
       }
     }catch(error){issues.push({line:lines.slice(first,i+1).join(" "),message:error.message});}
     check(rows.length<=10000,"Больше 10 000 записей. Сократи объём текста.");
@@ -264,5 +268,5 @@ function exportICS(state,base=dayKey()){
     return part;
   }).join("\r\n")+"\r\n";
 }
-Object.assign(T,{parseDay,parseText,parseICS,preview,exportICS});
+Object.assign(T,{parseDay,parseMarks,parseText,parseICS,preview,exportICS});
 })(globalThis);

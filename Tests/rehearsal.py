@@ -1,7 +1,7 @@
 """Rehearse the simulator-only script against a bridge double to catch invalid selectors."""
 from look import *
 from host import native_test
-import json, tempfile, zipfile
+import json, tempfile, zipfile, time
 
 def bundled_page(scratch):
     if "--packaged" not in sys.argv:return URL
@@ -30,10 +30,22 @@ with tempfile.TemporaryDirectory() as scratch,sync_playwright() as pw:
         p.on("request",lambda r: problems.append(r.url) if r.url.startswith("http") else None)
         p.goto(page)
         p.evaluate("window.taktGeometry({w:890,h:626,safe:[8,5,14,4],side:1})")
-        p.evaluate((Path(__file__).parent/"simulator.js").read_text())
+        script=(Path(__file__).parent/"simulator.js").read_text()
+        p.evaluate("()=>{window.rehearsal="+script+"}")
+        deadline=time.monotonic()+70
+        while not p.evaluate("!!window.result"):
+            assert time.monotonic()<deadline, "Simulator rehearsal did not report back"
+            size=p.evaluate("window.requestedSize")
+            if size:
+                w,h={"wide":(951,669),"tall":(669,951),"restore":(890,626)}[size]
+                p.set_viewport_size({"width":w,"height":h})
+                if size=="restore":p.evaluate("window.taktGeometry({w:890,h:626,safe:[8,5,14,4],side:1})")
+                p.evaluate("window.resizeDone()")
+            else:p.wait_for_timeout(55)
         result=p.evaluate("window.result")
         print(result,flush=True)
         assert result["ok"] and result["pass"]==attempt and result["widget"],result
+        assert len(result["resizeChecks"])==(4 if attempt==1 else 0)
         assert not problems, problems
         previous=p.evaluate("window.webkit.messageHandlers.takt.postMessage({action:'load'}).then(v=>v.payload)")
         p.close()

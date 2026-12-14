@@ -42,9 +42,10 @@ def binary(data, widget, require_duo, with_widget=False):
     require(needed.issubset(libs), "Missing frameworks "+str(needed-libs))
     if not widget:
         require(b"https://www.gosuslugi.ru/school/schedule" in data, "Unexpected school portal")
-        require(all(key not in data for key in (b"Takt-smoke.json",b"TaktInspection",b"ocrFixture",b"pasteFixture",b"sampleScreen",b"nativeChecks",b"Takt-Snapshot",b"Takt-positions",b"poseMode",b"poseReport")), "Simulator channel in device binary")
+        require(all(key not in data for key in (b"Takt-smoke.json",b"TaktInspection",b"ocrFixture",b"pasteFixture",b"sizeFixture",b"sampleScreen",b"nativeChecks",b"Takt-Snapshot",b"Takt-positions",b"poseMode",b"poseReport")), "Simulator channel in device binary")
         if require_duo:
             require("CoreGraphics" in libs, "Missing geometry framework")
+            require("ImageIO" in libs and b"pasteItemProviders:" in data,"Missing screenshot or Paste support")
             require(b"reservedRegionsOfKind:" in data and b"divisionRegionKind" in data, "No reserved-region support")
     return version(sdk)
 

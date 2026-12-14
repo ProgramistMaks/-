@@ -136,7 +136,7 @@ function place(balls,width,height){
   const layout=layouts[balls.length-1]||[];
   balls.forEach((b,i)=>{
     const [u,v,scale]=layout[i];
-    b.r=Math.min(width*.1335,52,height*.264)*scale;
+    b.r=Math.min(width*.1335,52,height*(balls.length===5?.253:.264))*scale;
     b.x=b.tx=u*width;b.y=b.ty=v*height;b.vx=b.vy=0;b.drag=false;
   });
   step(balls,width,height,0,0,false);
@@ -154,8 +154,10 @@ function wall(b,w,h){
 }
 function step(balls,w,h,dt,time,drift=true){
   if(!w||!h)return;
+  let dragging=false;
   for(let i=0;i<balls.length;i++){
     const a=balls[i];
+    if(a.drag)dragging=true;
     if(!a.drag){
       const tx=a.tx+(drift?Math.cos(time*.92+i*2.7)*6:0);
       const ty=a.ty+(drift?Math.sin(time*1.1+i*2.1)*7:0);
@@ -165,18 +167,22 @@ function step(balls,w,h,dt,time,drift=true){
     }
     wall(a,w,h);
   }
-  for(let pass=0;pass<6;pass++){
+  // Push the neighbours first. If pinned against a wall, let the grabbed
+  // droplet yield too, instead of drawing one homework title on top of another.
+  // Stop as soon as the contact constraints are satisfied.
+  for(let pass=0;pass<(dragging?32:16);pass++){
     let adjusted=false;
     for(let i=0;i<balls.length;i++){
       const a=balls[i];
       for(let j=i+1;j<balls.length;j++){
         const b=balls[j];
-        const radius=a.r+b.r+6;
+        const radius=a.r*(a.drag?1.06:1)+b.r*(b.drag?1.06:1)+6;
         let dx=b.x-a.x,dy=b.y-a.y;
         if(dx*dx+dy*dy>=radius*radius)continue;
         if(dx===0&&dy===0){dx=.01;dy=.01;}
         const distance=Math.hypot(dx,dy),nx=dx/distance,ny=dy/distance;
-        const invA=a.drag?0:1/(a.r*a.r),invB=b.drag?0:1/(b.r*b.r);
+        const heldWeight=pass<2?0:.45;
+        const invA=(a.drag?heldWeight:1)/(a.r*a.r),invB=(b.drag?heldWeight:1)/(b.r*b.r);
         if(!invA&&!invB)continue;
         const ma=invA/(invA+invB),mb=1-ma;
         const depth=radius-distance;

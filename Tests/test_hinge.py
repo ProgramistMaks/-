@@ -26,6 +26,13 @@ class HingeChecks(unittest.TestCase):
         check_events([a,b,c,b,a])
         for bad in ([],[a,b,a],[a,b,c],[a,a],[a,b,{**c,"draft":False},a],[a,b,{**c,"session":"s2"},a]):
             with self.assertRaises(RuntimeError):check_events(bad)
+    def test_device_rotation_is_distinct_from_an_actual_hinge(self):
+        start=dict(w=466,h=678,folded=False,session="s1",button=True,ready=True,draft=True)
+        landscape={**start,"w":678,"h":466}
+        check_events([start,landscape,start],rotation=True)
+        with self.assertRaises(RuntimeError):check_events([start,landscape,start])
+        with self.assertRaises(RuntimeError):check_events([start,start],rotation=True)
+        with self.assertRaises(RuntimeError):check_events([start,landscape],rotation=True)
     @patch("Tools.simulator.sim")
     def test_duo_needs_an_explicit_display_and_a_real_png(self,sim):
         with tempfile.TemporaryDirectory() as tmp:

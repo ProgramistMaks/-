@@ -104,3 +104,28 @@ test("a missing task and an invalid date do not take text from following screens
   const p=parse("На завтра, 32 декабря\nИстория\nЗадание\nНайти дату\n— Снимок 2 —\nХимия\nЗадание\nМатериалы от учителя\nОтветы\n— Снимок 3 —\nГеография\nЗадание\nНарисовать план");
   assert.equal(p.rows.length,1);assert.equal(p.rows[0].subject,"География");assert.equal(p.rows[0].day,day);
 });
+test("overlap across images deduplicates individual tasks and augments a previously missing room",()=>{
+  const p=parse("13:30–14:15 Алгебра\nДЗ: 25\nОценка: 5\n— Снимок 2 —\n13:30–14:15 Алгебра каб. 103\nДЗ: 25\n— Снимок 3 —\nАлгебра\nЗадание\n25");
+  assert.deepEqual(p.rows.map(r=>r.schoolKind),["lessons","tasks","grades"]);
+  assert.equal(p.rows[0].room,"103");
+  assert.equal(p.duplicates,3);assert.deepEqual(p.issues,[]);
+  const a=T.insertSchool(T.blank(),p.rows);
+  const review=parse("13:30–14:15 Алгебра каб. 204",a);
+  assert.equal(review.rows.length,0);
+  assert.match(review.issues[0].message,/Кабинеты не совпадают/);
+  assert.equal(a.lessons[0].room,"103");
+});
+test("mark counts are preserved per work type, not added repeatedly for overlapping screenshots",()=>{
+  const p=parse("Получена вчера\nИстория\nДиктант\n5\n— Снимок 2 —\nПолучена вчера\nИстория\nПроект\n5\n— Снимок 3 —\nПолучена вчера\nИстория\nПроект\n5");
+  assert.deepEqual(p.rows.map(r=>[r.value,r.note]),[[5,"Диктант"],[5,"Проект"]]);
+  const q=parse("Математика\nОценки\n5 4\n— Снимок 2 —\nМатематика\nОценки: 5 5 4");
+  assert.deepEqual(q.rows.map(r=>r.value),[5,4,5]);
+  assert.equal(q.duplicates,2);assert.deepEqual(q.issues,[]);
+  const r=parse("Предмет;Оценка;Вид работы;Вес\nАнглийский 2;5;Ответ у доски;2");
+  assert.deepEqual(r.rows.map(x=>[x.subject,x.note,x.weight]),[["Английский 2","Ответ у доски",2]]);
+});
+test("relative schedule headings and separate events with equal marks are not combined",()=>{
+  const p=parse("Расписание на сегодня\n08:30–09:15 Химия\nОценка: 4\n09:30–10:15 Химия\nОценка: 4\nРасписание на завтра\n08:30–09:15 Биология");
+  assert.deepEqual(p.issues,[]);assert.equal(p.rows.length,5);
+  assert.equal(p.rows.at(-1).day,T.shift(day,1));
+});

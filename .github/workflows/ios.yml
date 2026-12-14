@@ -58,10 +58,9 @@ jobs:
       - name: Compile the XCUITest hinge test
         id: hinge
         run: |
-          xcrun simctl help | grep -Ei 'hinge|display|fold' || true
-          xcrun simctl help io | grep -Ei 'hinge|display|fold' || true
+          xcrun simctl help ui || true
           python3 -u Tools/hinge.py
-      - name: iPhone Duo restart and physical layout changes
+      - name: iPhone Duo restarts, editor resizing and XCTest
         run: python3 -u Tools/simulator.py --device duo --hinge
       - name: Retain the Duo display checks
         if: ${{ !cancelled() && steps.hinge.outcome == 'success' }}

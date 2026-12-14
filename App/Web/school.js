@@ -30,7 +30,7 @@ const columns=[
  ["time",/^(?:время(?: урока)?|звонки|время проведения)$/],["from",/^(?:с|начало(?: урока)?)$/],["to",/^(?:по|конец(?: урока)?|окончание(?: урока)?)$/],
  ["room",/^(?:каб(?:инет)?|ауд(?:итория)?|№ кабинета|каб №)$/],
  ["task",/^(?:д\/?з|задано|на дом|домашн(?:ее|ие) задани[ея]|текст задания)$/],
- ["grade",/^(?:отметк[аи]|оценк[аи]|балл)$/],["weight",/^(?:вес(?: оценки)?)$/],["due",/^(?:срок(?: сдачи)?|к дате|задано на|выполнить до)$/]
+ ["note",/^(?:вид работы|тип работы|за что|тема работы)$/],["grade",/^(?:отметк[аи]|оценк[аи]|балл)$/],["weight",/^(?:вес(?: оценки)?)$/],["due",/^(?:срок(?: сдачи)?|к дате|задано на|выполнить до)$/]
 ];
 function fields(line,separator){
   const cells=[];
@@ -74,7 +74,8 @@ function build(state,text,base,today=dayKey()){
   check(typeof text==="string"&&text.trim()&&text.length<=200000,"Вставь текст дневника до 200 000 символов.");
   const lines=text.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").split("\n").map(v=>v.replace(/^[ \u00a0]+|[ \u00a0]+$/gu,"")).filter(v=>v.trim().length);
   check(lines.length<=1500,"Выбери не больше 1500 строк.");
-  const buckets={lessons:[],tasks:[],grades:[]},issues=[],seen=new Set();
+  const buckets={lessons:[],tasks:[],grades:[]},issues=[];
+  const days=new Map(),slots=new Map(),tasks=new Set(),marks=new Map();
   const issue=(line,message)=>issues.push({line:line.slice(0,240),message});
   let duplicates=0,day=base,table=null,card=null,skip=false,markDetail=false;
   function accept(r,label){
@@ -88,17 +89,25 @@ function build(state,text,base,today=dayKey()){
     const room=clean(r.room||"").replace(/^(?:каб(?:инет)?\.?|ауд(?:итория)?\.?)\s*[:№#]?\s*/iu,"");
     const task=clean(r.task||"").replace(taskLabel,"");
     const grade=clean(r.grade||"").replace(gradeLabel,"");
-    const key=JSON.stringify([date,norm(subject),time,room,norm(task),r.due||"",grade,r.weight||""]);
-    if(seen.has(key)){duplicates++;return;}
-    seen.add(key);
+    const name=norm(subject);
     if(time&&!empty.test(time)){
       try{
         const m=time.match(range);
         check(m&&m[0]===time,"Проверь время урока.");
         const from=T.pad(+m[1])+":"+m[2],to=T.pad(+m[3])+":"+m[4];
-        const same=T.dayLessons(state,date).find(x=>x.from===from&&x.to===to&&norm(x.subject)===norm(subject));
-        if(same)duplicates++;
-        else buckets.lessons.push(cleanRow("lessons",{id:uid(),day:date,subject,from,to,room,repeat:"once",teacher:""}));
+        if(!days.has(date))days.set(date,T.dayLessons(state,date));
+        const key=JSON.stringify([date,name,from,to]);
+        const pending=slots.get(key);
+        const same=pending||days.get(date).find(x=>x.from===from&&x.to===to&&norm(x.subject)===name);
+        if(same){
+          duplicates++;
+          if(pending&&!pending.room&&room)pending.room=cleanRow("lessons",{...pending,room}).room;
+          else if(room&&same.room&&norm(same.room)!==norm(room))
+            issue(label,"Кабинеты не совпадают. Оставлен «"+same.room+"», проверь «"+room+"».");
+        }else{
+          const row=cleanRow("lessons",{id:uid(),day:date,subject,from,to,room,repeat:"once",teacher:""});
+          slots.set(key,row);buckets.lessons.push(row);
+        }
       }catch(e){issue(label,e.message);}
     }
     if(task&&!empty.test(task)){
@@ -106,7 +115,12 @@ function build(state,text,base,today=dayKey()){
         const due=r.due?normalizeDate(r.due,date,today):date;
         check(isDay(due),"Проверь срок сдачи задания.");
         check(!/^(?:[=+@]|https?:\/\/\S+\/(?:login|auth))/i.test(task),"Проверь текст задания.");
-        buckets.tasks.push(cleanRow("tasks",{id:uid(),day:due,subject,text:task,star:false,done:false}));
+        const key=JSON.stringify([due,name,norm(task).replace(/\s+/g," ")]);
+        if(tasks.has(key))duplicates++;
+        else{
+          buckets.tasks.push(cleanRow("tasks",{id:uid(),day:due,subject,text:task,star:false,done:false}));
+          tasks.add(key);
+        }
       }catch(e){issue(label,e.message);}
     }
     if(grade&&!empty.test(grade)){
@@ -115,9 +129,18 @@ function build(state,text,base,today=dayKey()){
         const weight=clean(r.weight||"");
         check(!weight||/^(?:10|[1-9])$/.test(weight)&&/^[1-5]$/.test(grade),"Укажи вес одной оценки от 1 до 10.");
         const normalized=grade.replace(/^([1-5])\s*\((?:вес\s*[:=]?\s*)?(10|[1-9])\)$/iu,"$1×$2");
-        const parsed=T.parseText(subject+": "+normalized+(weight?"×"+weight:""),"grades",date,"once",today);
-        check(!parsed.issues.length&&parsed.rows.length&&parsed.rows.every(x=>x.subject===subject),"Проверь оценку и её вес.");
-        buckets.grades.push(...parsed.rows);
+        const note=clean(r.note||"");
+        const values=T.parseMarks(subject,normalized+(weight?"×"+weight:""),date,note);
+        const counts=new Map();
+        for(const row of values){
+          // An overlapping screenshot can repeat part of a list. Preserve multiplicity
+          // within the list and independent marks from different lessons or work types.
+          const key=JSON.stringify([date,name,time,norm(note),row.value,row.weight]);
+          const count=1+(counts.get(key)||0);
+          counts.set(key,count);
+          if(count<=(marks.get(key)||0))duplicates++;
+          else {marks.set(key,count);buckets.grades.push(row);}
+        }
       }catch(e){issue(subject+" · "+grade,e.message);}
     }
     if(!time&&!task&&!grade)issue(label,"У этого предмета нет времени, задания или оценки.");
@@ -149,7 +172,11 @@ function build(state,text,base,today=dayKey()){
         }
         accept(row,line);continue;
       }
-      if(noise.test(line)||controls.test(line))continue;
+      if(noise.test(line))continue;
+      if(/^расписание на (?:сегодня|завтра)$/iu.test(line)){
+        flush();day=parseDay(line.split(/\s+/).pop(),base,today);continue;
+      }
+      if(controls.test(line)&&!(card&&(gradeLabel.test(line)||taskLabel.test(line))))continue;
       if(stripDigit.test(line)&&stripCell.test(next)){
         while(stripDigit.test(clean(lines[i]||""))&&stripCell.test(clean(lines[i+1]||"")))i+=2;
         if(!/^сегодня$/iu.test(clean(lines[i]||"")))i--;
@@ -176,7 +203,7 @@ function build(state,text,base,today=dayKey()){
         flush();markDetail=false;
         const w=clean(lines[i+3]||"").replace(/^вес\s*[:=]?\s*/iu,"");
         const weight=/^(?:10|[1-9])$/u.test(w)?w:"";
-        accept({subject:line,day,grade:after,weight},line);
+        accept({subject:line,day,grade:after,weight,note:next},line);
         i+=weight?3:2;
         continue;
       }
