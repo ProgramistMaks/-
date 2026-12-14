@@ -2,15 +2,12 @@ name: iOS and iPhone Duo
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   verify-ios:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check duo]')
     runs-on: xcode-27
     timeout-minutes: 55
     env:
@@ -41,27 +38,23 @@ jobs:
               print('DEVELOPER_DIR='+max(candidates)[1],file=f)
           PY
       - name: Verify the two schedule engines
-        if: github.event_name == 'workflow_dispatch'
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun simctl list runtimes
           python3 Tools/check.py
       - name: Compile the standalone arm64 build
-        if: github.event_name == 'workflow_dispatch'
         run: |
           python3 Tools/package.py --require-duo
           python3 Tools/verify.py --require-duo
       - name: Compile the WidgetKit build with a shared App Group
-        if: github.event_name == 'workflow_dispatch'
         run: |
           python3 Tools/package.py --widget --require-duo
           python3 Tools/verify.py --widget --require-duo
       - name: Compare both distribution archives and verify ID changes on copies
-        if: github.event_name == 'workflow_dispatch'
         run: python3 Tests/release.py build
       - name: Retain unsigned test builds
-        if: success() && github.event_name == 'workflow_dispatch'
+        if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Takt-unsigned
@@ -91,7 +84,6 @@ jobs:
           retention-days: 5
 
   verify-pro:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check ios]')
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -113,7 +105,6 @@ jobs:
           retention-days: 5
 
   standalone:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[check standalone]') || startsWith(github.event.head_commit.message, '[check ios]')
     runs-on: xcode-27
     timeout-minutes: 42
     env:
